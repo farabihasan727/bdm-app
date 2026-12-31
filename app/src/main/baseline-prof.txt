@@ -1,0 +1,9 @@
+# Android translates these parts of the app when it is installed, not while they are used for the first time. Without this
+# list, an app that does not come from the Play Store stutters during its first days.
+HSPLapp/bulls/downloadmanager/*->**(**)**
+HSPLapp/bulls/downloadmanager/ui/**->**(**)**
+HSPLapp/bulls/downloadmanager/browser/**->**(**)**
+HSPLapp/bulls/downloadmanager/data/**->**(**)**
+HSPLapp/bulls/downloadmanager/util/**->**(**)**
+HSPLapp/bulls/downloadmanager/download/**->**(**)**
+HSPLapp/bulls/downloadmanager/player/**->**(**)**

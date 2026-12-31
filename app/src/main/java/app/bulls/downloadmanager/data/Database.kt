@@ -10,6 +10,7 @@ import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.RoomDatabase
+import androidx.room.Transaction
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
@@ -195,6 +196,12 @@ interface SegmentDao {
 
     @Query("DELETE FROM segments WHERE taskId = :taskId")
     suspend fun clear(taskId: Long)
+
+    @Transaction
+    suspend fun replace(taskId: Long, segments: List<Segment>) {
+        clear(taskId)
+        save(segments)
+    }
 }
 
 @Dao
@@ -228,6 +235,17 @@ interface BrowserDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun saveTabs(tabs: List<SavedTab>)
+
+    /** Both or none: when Android closes the app in between, the old list is still there. */
+    @Transaction
+    suspend fun replaceTabs(tabs: List<SavedTab>) {
+        clearTabs()
+        saveTabs(tabs)
+    }
+
+    /** The list shows 500 pages. Older ones only made every look into the history slower. */
+    @Query("DELETE FROM history WHERE id NOT IN (SELECT id FROM history ORDER BY visitedAt DESC LIMIT 500)")
+    suspend fun trimHistory()
 }
 
 @Database(

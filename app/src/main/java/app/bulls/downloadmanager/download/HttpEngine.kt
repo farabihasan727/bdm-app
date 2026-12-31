@@ -5,6 +5,7 @@ import app.bulls.downloadmanager.util.FileNames
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -49,11 +50,18 @@ class HttpStatusException(val code: Int) : IOException(
 
 object SegmentPlanner {
     private const val MIN_SEGMENT = 1024L * 1024
+    private const val PIECE = 4 * MIN_SEGMENT
+    private const val PIECES_EACH = 4
 
+    /**
+     * A large file is cut into more pieces than there are connections. A fast connection then takes the next piece when it
+     * is done, so nobody waits at the end for the slowest one.
+     */
     fun plan(taskId: Long, info: FileInfo, threads: Int): List<Segment> {
         val total = info.totalBytes
         if (!info.acceptsRanges || total <= 0) return listOf(Segment(taskId, 0, 0, if (total > 0) total - 1 else -1))
-        val count = (total / MIN_SEGMENT).coerceIn(1, threads.toLong()).toInt()
+        val connections = (total / MIN_SEGMENT).coerceIn(1, threads.toLong())
+        val count = (if (connections == 1L) 1 else (total / PIECE).coerceIn(connections, connections * PIECES_EACH)).toInt()
         val size = total / count
         return List(count) { i ->
             Segment(taskId, i, i * size, if (i == count - 1) total - 1 else (i + 1) * size - 1)
@@ -125,8 +133,15 @@ class HttpEngine(
         val calls = CallGroup()
         val gate = ConnectionGate(threads)
 
+        val written = LongArray(segments.size) { segments[it].doneBytes }
+
+        // Only the pieces that moved since the last time.
         suspend fun saveProgress() {
-            store.save(segments.mapIndexed { i, segment -> segment.copy(doneBytes = done[i].get()) })
+            val now = LongArray(segments.size) { done[it].get() }
+            val moved = segments.indices.filter { now[it] != written[it] }
+            if (moved.isEmpty()) return
+            store.save(moved.map { segments[it].copy(doneBytes = now[it]) })
+            moved.forEach { written[it] = now[it] }
         }
 
         try {
@@ -139,8 +154,15 @@ class HttpEngine(
                         onProgress(done.sumOf { it.get() }, info.totalBytes)
                     }
                 }
-                segments.mapIndexed { i, segment ->
-                    async(Dispatchers.IO) { fetch(source, segment, done[i], target, info.acceptsRanges, calls, gate) }
+                val next = AtomicInteger()
+                List(minOf(threads.coerceAtLeast(1), segments.size)) {
+                    async(Dispatchers.IO) {
+                        while (true) {
+                            val i = next.getAndIncrement()
+                            if (i >= segments.size) break
+                            fetch(source, segments[i], done[i], target, info.acceptsRanges, calls, gate)
+                        }
+                    }
                 }.awaitAll()
                 reporter.cancel()
                 closer.cancel()

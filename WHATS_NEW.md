@@ -1,11 +1,13 @@
 ## বাংলা
 
-- অ্যাপের ভেতর থেকেই নতুন সংস্করণ নেওয়া যায়। নতুন কিছু এলে অ্যাপ নিজেই জানায়, আর মেনুতে "Check for updates" আছে।
-- AI সাবটাইটেল যেকোনো ভাষার কথা সরাসরি ইংরেজিতে লিখতে পারে, অথবা যে ভাষায় বলা হয়েছে সেই ভাষায়। সবকিছু ফোনের ভেতরেই হয়।
-- পুরো কোড এখন সবার জন্য খোলা (GPL-3.0)।
+- পেজ খোলা, স্ক্রল করা ও লেখার সময় ঝাঁকুনি কমেছে। ৯০ বা ১২০ Hz স্ক্রিনে সর্বোচ্চ গতিতে স্ক্রল হয় (Settings থেকে বন্ধ করা যায়)।
+- বড় ফাইল দ্রুত শেষ হয়: দ্রুত সংযোগগুলো ধীরটির জন্য আর বসে থাকে না।
+- ইন্টারনেট না থাকলে বা সাইট না খুললে পরিষ্কার বার্তা দেখায়। নেট ফিরলে পেজ নিজেই খোলে।
+- পেজ খোলার সময় থামানোর বোতাম, আর অন্য অ্যাপ থেকে ফিরলে ট্যাব কম রিলোড হয়।
 
 ## English
 
-- Get new versions inside the app. It tells you when there is one, and the menu has "Check for updates".
-- AI subtitles can translate any spoken language straight into English, or write it down as spoken. Everything happens on the phone.
-- All source code is now open (GPL-3.0).
+- Opening pages, scrolling and typing are smoother. On 90 and 120 Hz screens it scrolls at full speed (you can turn this off in Settings).
+- Large files finish sooner: fast connections no longer wait for a slow one.
+- A clear message when there is no internet or a site does not open. The page opens by itself when the connection is back.
+- A button to stop a page that is loading, and tabs reload less often when you come back from another app.

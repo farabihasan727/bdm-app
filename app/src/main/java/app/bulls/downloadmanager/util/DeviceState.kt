@@ -1,6 +1,7 @@
 package app.bulls.downloadmanager.util
 
 import android.annotation.SuppressLint
+import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
@@ -11,6 +12,14 @@ import android.os.PowerManager
 import android.provider.Settings
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+
+/** Android reports a little less than what is printed on the box: a phone with 4 GB says about 3.6. */
+fun tabsFor(memory: Long): Int = when (memory shr 20) {
+    in 0..2_900 -> 2
+    in 2_901..4_900 -> 4
+    in 4_901..9_500 -> 6
+    else -> 8
+}
 
 data class NetworkState(val online: Boolean, val metered: Boolean)
 
@@ -40,6 +49,15 @@ class DeviceState(private val context: Context) {
             // Some phones limit the number of watchers. Downloads then simply assume a connection.
         }
     }
+
+    /** How many web pages this phone can keep open at the same time without getting slow. */
+    val tabsAwake: Int by lazy {
+        val manager = context.getSystemService(ActivityManager::class.java)
+        val memory = ActivityManager.MemoryInfo().also(manager::getMemoryInfo).totalMem
+        if (manager.isLowRamDevice) 2 else tabsFor(memory)
+    }
+
+    val savesPower: Boolean get() = power.isPowerSaveMode
 
     /**
      * How often one download may report its progress. Everything on the screen follows from these reports, never from

@@ -1,6 +1,7 @@
 package app.bulls.downloadmanager.browser
 
 import android.content.ActivityNotFoundException
+import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.Intent
 import android.content.MutableContextWrapper
@@ -21,6 +22,7 @@ import android.webkit.ServiceWorkerClient
 import android.webkit.ServiceWorkerController
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
@@ -64,6 +66,22 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/**
+ * How many tabs stay loaded when Android sends [level]. Leaving the app is no reason to forget pages on a phone with
+ * enough memory: they would all load again a moment later.
+ */
+fun tabsToKeep(level: Int, usual: Int): Int = when {
+    level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND -> if (usual > 4) usual / 2 else 1
+    level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> if (usual > 4) usual else (usual / 2 + 1).coerceAtMost(usual)
+    level >= RUNNING_CRITICAL -> 1
+    level >= RUNNING_LOW -> (usual / 2).coerceAtLeast(1)
+    else -> usual
+}
+
+// Android 14 and later no longer send these two. Older phones do, while the app is on the screen.
+private const val RUNNING_LOW = 10
+private const val RUNNING_CRITICAL = 15
+
 /** Owns the browser tabs and their WebViews. All functions run on the main thread. */
 class TabManager(
     private val appContext: Context,
@@ -76,6 +94,9 @@ class TabManager(
     private val scope: CoroutineScope,
     private val isNetworkReady: () -> Boolean = { true },
     private val logins: LoginAssistant? = null,
+    /** Tabs that stay loaded, counting the one on screen. More on phones with more memory. */
+    private val maxAwake: Int = 4,
+    private val isOnline: () -> Boolean = { true },
 ) {
     val tabs = mutableStateListOf<BrowserTab>()
     var current by mutableStateOf<BrowserTab?>(null)
@@ -163,7 +184,7 @@ class TabManager(
         tab.lastUsed = SystemClock.elapsedRealtime()
         if (previous != null && previous != tab && !previous.isPlaying) previous.webView?.onPause()
         tab.webView?.onResume()
-        sleepOldTabs(MAX_AWAKE)
+        sleepOldTabs(maxAwake)
     }
 
     /** Pages in the background cost memory and battery. Only the most recent ones stay loaded. */
@@ -175,6 +196,12 @@ class TabManager(
                 rememberState(tab)
                 destroyWebView(tab)
             }
+    }
+
+    /** Android asks for memory. [level] is one of its TRIM_MEMORY numbers. */
+    fun onMemoryNeeded(level: Int) {
+        val keep = tabsToKeep(level, maxAwake)
+        if (keep < maxAwake) sleepOldTabs(keep)
     }
 
     private fun rememberState(tab: BrowserTab) {
@@ -265,8 +292,7 @@ class TabManager(
         val pictures = rows.map { it.url } + listOfNotNull(closedTab?.tab?.url)
         saveJob = scope.launch {
             delay(500)
-            dao.clearTabs()
-            dao.saveTabs(rows)
+            dao.replaceTabs(rows)
             thumbnails.deleteAllExcept(pictures)
         }
     }
@@ -278,6 +304,7 @@ class TabManager(
     fun load(url: String) {
         val tab = current ?: return
         tab.url = url
+        tab.problem = null
         // Right after the start, the browser screen loads the page as soon as the DNS setting is in place.
         if (isNetworkReady() || tab.webView != null) webViewFor(tab).loadUrl(url)
     }
@@ -290,10 +317,21 @@ class TabManager(
         tab.pageHost = ""
         finder.onPageChanged(tab, identityOf(tab))
         tab.savedState = null
-        tab.progress = 100
+        tab.problem = null
         tab.canGoBack = false
         tab.canGoForward = false
         saveTabs()
+    }
+
+    fun reload(tab: BrowserTab) {
+        tab.problem = null
+        // After a crash there is no page. The browser screen makes a new one as soon as the problem is gone.
+        tab.webView?.reload()
+    }
+
+    fun stopLoading(tab: BrowserTab) {
+        tab.webView?.stopLoading()
+        tab.progress = 100
     }
 
     /** Returns false when there is nothing to go back to. */
@@ -305,6 +343,7 @@ class TabManager(
         val tab = current ?: return false
         val view = tab.webView
         if (view != null && view.canGoBack()) {
+            tab.problem = null
             view.goBack()
             return true
         }
@@ -629,7 +668,11 @@ class TabManager(
 
     fun onHidden() {
         browserVisible = false
-        current?.let { thumbnails.capture(it) }
+        current?.let {
+            thumbnails.capture(it, isOnScreen = false)
+            // Android may close the page's process while the app is away. Then the tab comes back with its history.
+            if (!it.incognito) rememberState(it)
+        }
         val playing = current?.takeIf { it.webView?.keepPlaying == true }
         tabs.forEach { if (it != playing) it.webView?.onPause() }
         // Only here, when the whole app leaves the screen in silence. Never when switching tabs: it would stop the open one too.
@@ -648,6 +691,7 @@ class TabManager(
         WebAudioService.stop(appContext)
         tabs.forEach { it.webView?.keepPlaying = false }
         tabs.firstNotNullOfOrNull { it.webView }?.let(::resumeTimers)
+        tabs.forEach { if (it.webView != null) it.savedState = null }
         if (browserInFront) current?.webView?.onResume()
     }
 
@@ -678,7 +722,7 @@ class TabManager(
     }
 
     fun ensureLoaded(tab: BrowserTab) {
-        if (tab.webView != null || tab.url.isEmpty()) return
+        if (tab.webView != null || tab.url.isEmpty() || tab.problem != null) return
         val view = webViewFor(tab)
         val state = tab.savedState
         tab.savedState = null
@@ -687,6 +731,7 @@ class TabManager(
 
     @Suppress("SetJavaScriptEnabled", "DEPRECATION")
     private fun createWebView(tab: BrowserTab): BrowserWebView {
+        blockServiceWorkerAds()
         val view = BrowserWebView(MutableContextWrapper(activityContext ?: appContext))
         if (tab.incognito) incognito?.attach(view)
         resumeTimers(view)
@@ -707,8 +752,9 @@ class TabManager(
                 saveFormData = false
             }
         }
-        // Android may reclaim the page's process sooner while the page is hidden.
-        view.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_BOUND, true)
+        // On a phone with little memory, Android may close the page's process while the page is hidden. With more memory
+        // the page stays, so it does not load again each time the user comes back.
+        view.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_BOUND, maxAwake <= 4)
         applyAgent(view, tab)
         if (tab.incognito) view.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
         if (!tab.incognito) CookieManager.getInstance().setAcceptThirdPartyCookies(view, true)
@@ -835,6 +881,7 @@ class TabManager(
         tab.youTubeScript = null
         tab.widePageScript = null
         tab.isPlaying = false
+        tab.progress = 100
         (view.parent as? ViewGroup)?.removeView(view)
         view.stopLoading()
         // From here on the page can no longer change the tab, which may only be asleep and still has its address.
@@ -852,7 +899,23 @@ class TabManager(
         view.destroy()
     }
 
-    fun blockServiceWorkerAds() {
+    /**
+     * Loads Chrome's part of the app while the phone has nothing else to do. The first screen does not wait for it, and
+     * the first page opens faster because it is ready by then.
+     */
+    fun warmUp() {
+        Looper.myQueue().addIdleHandler {
+            mobileAgent
+            blockServiceWorkerAds()
+            false
+        }
+    }
+
+    private var isWatchingWorkers = false
+
+    private fun blockServiceWorkerAds() {
+        if (isWatchingWorkers) return
+        isWatchingWorkers = true
         try {
             ServiceWorkerController.getInstance().setServiceWorkerClient(object : ServiceWorkerClient() {
                 override fun shouldInterceptRequest(request: WebResourceRequest): WebResourceResponse? {
@@ -962,6 +1025,8 @@ class TabManager(
                     return
                 }
             }
+            // For a page that failed, some WebViews call this only after the error.
+            if (url != tab.problemUrl || SystemClock.elapsedRealtime() - tab.problemAt > 1_000) tab.problem = null
             changePage(view, url)
             logins?.onPageStarted(tab.id)
             tab.blockedAds = 0
@@ -986,10 +1051,10 @@ class TabManager(
                 if (tab.desktopMode) view.evaluateJavascript(DesktopSite.WIDE_PAGE, null)
             }
             runYouTubeScriptLate(view, url)
-            tab.title = view.title.orEmpty()
+            tab.title = if (tab.problem == null) view.title.orEmpty() else hostOf(url)
             tab.canGoBack = view.canGoBack()
             tab.canGoForward = view.canGoForward()
-            if (!tab.incognito && url.startsWith("http")) {
+            if (!tab.incognito && tab.problem == null && url.startsWith("http")) {
                 val entry = HistoryEntry(url = url, title = tab.title.ifEmpty { url })
                 scope.launch { dao.addHistory(entry) }
                 saveTabs()
@@ -1000,9 +1065,34 @@ class TabManager(
             // Without this, one heavy page would close the whole app.
             (view.parent as? ViewGroup)?.removeView(view)
             view.destroy()
-            if (tab.webView === view) tab.webView = null
-            message = "The page used too much memory and was reloaded."
+            if (tab.webView !== view) return true
+            // Everything that belonged to the page is gone with it.
+            if (tab === current) {
+                fullscreenCallback = null
+                fullscreenView = null
+            }
+            tab.player = null
+            tab.youTubeScript = null
+            tab.widePageScript = null
+            tab.isPlaying = false
+            tab.progress = 100
+            // Android closing a page that nobody looked at is normal. It simply opens again.
+            if (detail.didCrash() && tab === current) {
+                val now = SystemClock.elapsedRealtime()
+                // The second time in a minute, opening it again would only go round in circles.
+                if (tab.crashedAt > 0 && now - tab.crashedAt < 60_000) tab.problem = PageProblem.CRASHED else message = "The page stopped working and was opened again."
+                tab.crashedAt = now
+            }
+            tab.webView = null
             return true
+        }
+
+        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+            if (!request.isForMainFrame || tab.webView !== view) return
+            val problem = PageProblem.of(error.errorCode, error.description?.toString().orEmpty(), isOnline()) ?: return
+            tab.problemUrl = request.url.toString()
+            tab.problemAt = SystemClock.elapsedRealtime()
+            tab.problem = problem
         }
 
         private fun changePage(view: WebView, url: String) {
@@ -1078,8 +1168,6 @@ class TabManager(
     // endregion
 
     private companion object {
-        /** Tabs that stay loaded, counting the one on screen. */
-        const val MAX_AWAKE = 4
         const val MIN_RESUME_SECONDS = 120.0
         const val TRANSLATE_TO = "bn"
     }

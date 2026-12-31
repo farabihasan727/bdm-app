@@ -1,10 +1,17 @@
 package app.bulls.downloadmanager.browser
 
+import android.app.Activity
+import android.content.ContextWrapper
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Rect
+import android.os.Handler
+import android.os.Looper
 import android.util.LruCache
+import android.view.PixelCopy
+import android.view.View
 import app.bulls.downloadmanager.util.hostOf
 import java.io.File
 import java.io.IOException
@@ -26,14 +33,21 @@ class TabThumbnailManager(cacheDir: File, private val scope: CoroutineScope) {
         override fun sizeOf(key: Long, value: Bitmap) = value.byteCount
     }
     private val disk = Mutex()
+    private val mainThread by lazy { Handler(Looper.getMainLooper()) }
 
-    /** Takes a picture of the top of what [tab] shows now. Main thread only, and only for a page that is on the screen. */
-    fun capture(tab: BrowserTab) {
+    /**
+     * Takes a picture of the top of what [tab] shows now. Main thread only, and only for a page that is on the screen. The
+     * graphics chip copies it while the user goes on. Drawing the page a second time took a noticeable moment, so that is
+     * done only when the app has just left the screen and nobody waits.
+     */
+    fun capture(tab: BrowserTab, isOnScreen: Boolean = true) {
         val view = tab.webView ?: return
         if (tab.incognito || tab.url.isEmpty() || !view.isAttachedToWindow || view.width == 0 || view.height == 0) return
-        if (tab.progress < HALF_LOADED) return // Still white. An older picture is better.
+        // Still white, or an error. An older picture is better.
+        if (tab.progress < HALF_LOADED || tab.problem != null) return
         val scale = WIDTH / view.width.toFloat()
         val height = (view.height * scale).toInt().coerceIn(1, MAX_HEIGHT)
+        if (isOnScreen && copyFromScreen(tab, view, height, scale)) return
         val picture = try {
             Bitmap.createBitmap(WIDTH, height, Bitmap.Config.RGB_565).also { bitmap ->
                 val canvas = Canvas(bitmap)
@@ -48,6 +62,26 @@ class TabThumbnailManager(cacheDir: File, private val scope: CoroutineScope) {
             return
         }
         remember(tab, picture)
+    }
+
+    /** False when this is not possible, for example because the window is just being made. */
+    private fun copyFromScreen(tab: BrowserTab, view: View, height: Int, scale: Float): Boolean {
+        val window = generateSequence(view.context) { (it as? ContextWrapper)?.baseContext }.firstNotNullOfOrNull { it as? Activity }?.window ?: return false
+        val place = IntArray(2).also(view::getLocationInWindow)
+        val area = Rect(place[0], place[1], place[0] + view.width, place[1] + minOf(view.height, (height / scale).toInt()))
+        val address = tab.url
+        return try {
+            val picture = Bitmap.createBitmap(WIDTH, height, Bitmap.Config.RGB_565)
+            PixelCopy.request(window, area, picture, { result ->
+                // The page can have changed in the meantime. Then the picture would get a wrong name.
+                if (result == PixelCopy.SUCCESS && tab.url == address) remember(tab, picture)
+            }, mainThread)
+            true
+        } catch (_: IllegalArgumentException) {
+            false // The window has nothing to copy yet.
+        } catch (_: OutOfMemoryError) {
+            false
+        }
     }
 
     /** Puts a picture back, for a tab the user closed by mistake. */

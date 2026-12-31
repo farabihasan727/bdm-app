@@ -16,6 +16,33 @@ import app.bulls.downloadmanager.extractor.MediaInfo
 import app.bulls.downloadmanager.extractor.SubtitleTrack
 import kotlinx.coroutines.Job
 
+/** What the user reads instead of WebView's own error page. */
+enum class PageProblem(val title: String, val advice: String) {
+    OFFLINE("No internet", "The page opens by itself when the connection is back."),
+    NOT_FOUND("This site was not found", "Check the address. If it is right, the site may be blocked by your internet provider. Secure DNS in the settings can help."),
+    SLOW("The site takes too long", "It may be busy, or the connection is weak."),
+    UNSAFE("No secure connection", "The site could not prove that it is the real one, so the page was not opened."),
+    REFUSED("The site did not answer", "It may be down for a moment."),
+    CRASHED("The page stopped working", "It needed more memory than this phone could give. Closing other tabs can help.");
+
+    companion object {
+        /** [code] is one of WebViewClient's ERROR numbers, [text] Chrome's own name for the error. Null when nothing is wrong. */
+        fun of(code: Int, text: String, isOnline: Boolean): PageProblem? = when {
+            // A download took over, or the user went elsewhere.
+            "ERR_ABORTED" in text -> null
+            !isOnline || "ERR_INTERNET_DISCONNECTED" in text -> OFFLINE
+            "ERR_NAME" in text || code == HOST_LOOKUP -> NOT_FOUND
+            "TIMED_OUT" in text || code == TIMEOUT -> SLOW
+            "ERR_CERT" in text || "ERR_SSL" in text || code == SSL_HANDSHAKE -> UNSAFE
+            else -> REFUSED
+        }
+
+        private const val HOST_LOOKUP = -2
+        private const val TIMEOUT = -8
+        private const val SSL_HANDSHAKE = -11
+    }
+}
+
 /** What "Clear browsing data" can delete. */
 enum class BrowsingData(val label: String, val detail: String) {
     HISTORY("Browsing history", "Visited pages, and where you stopped in online videos"),
@@ -30,6 +57,9 @@ class BrowserTab(val id: Long, val incognito: Boolean, initialUrl: String, initi
     var url by mutableStateOf(initialUrl)
     var title by mutableStateOf(initialTitle)
     var progress by mutableIntStateOf(100)
+
+    /** Why there is no page to show. Null when all is well. */
+    var problem by mutableStateOf<PageProblem?>(null)
     var canGoBack by mutableStateOf(false)
     var canGoForward by mutableStateOf(false)
     var desktopMode by mutableStateOf(false)
@@ -71,6 +101,9 @@ class BrowserTab(val id: Long, val incognito: Boolean, initialUrl: String, initi
     internal var tappedAt = 0L
     internal var resumedKey = ""
     internal var lastUsed = 0L
+    internal var problemUrl = ""
+    internal var problemAt = 0L
+    internal var crashedAt = 0L
 
     /** Set while a new window waits for the pop-up check. */
     internal var opener: BrowserTab? = null

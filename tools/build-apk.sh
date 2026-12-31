@@ -9,7 +9,7 @@ official="${GITHUB_REPOSITORY_OWNER:-}"
 
 # Phones accept an update only when it has the same signature as the installed app. This is its public fingerprint.
 fingerprint=ec7b13d588ca1d4b36ccbd5fcbb0dbe9af999d26f81e049914acd2eb3fdbce4b
-version="2.8.${GITHUB_RUN_NUMBER:-0}"
+version="2.9.${GITHUB_RUN_NUMBER:-0}"
 phone=app/build/outputs/apk/release
 
 report() {
@@ -27,6 +27,18 @@ stop() {
   report "$1"
   exit 1
 }
+
+# A change to the website alone needs no new APK: people would get an update in which nothing is new. Someone who starts
+# this by hand with "Run workflow" always gets one.
+if [ "${GITHUB_EVENT_NAME:-}" = push ]; then
+  last=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName 2>/dev/null)
+  if [ -n "$last" ] && git fetch -q --depth 1 origin "refs/tags/$last:refs/tags/$last" 2>/dev/null \
+    && git diff --quiet "$last" HEAD -- . ':(exclude)public' ':(exclude)api' ':(exclude)vercel.json' ':(exclude).vercelignore' \
+      ':(exclude)README.md' ':(exclude)WHATS_NEW.md' ':(exclude).github'; then
+    echo "## Only the website changed. $last stays the newest version of the app" | tee -a "$summary"
+    exit 0
+  fi
+fi
 
 # The secret BDM_SIGNING is one line: alias, password and the key file as base64 text, with a dot between them.
 if [ -n "${BDM_SIGNING:-}" ]; then
@@ -83,6 +95,7 @@ if ! build || ! check_apk; then
   report "The smaller build failed. Send everything below to the developer"
   # A second try without shrinking, so there is still an APK that works.
   smaller=no
+  rm -f app/src/main/baseline-prof.txt
   if ! build -PshrinkCode=false || ! check_apk; then
     report "The build failed. Send everything below to the developer"
     exit 1

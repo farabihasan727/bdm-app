@@ -2,7 +2,6 @@ package app.bulls.downloadmanager
 
 import android.annotation.SuppressLint
 import android.app.Application
-import android.content.ComponentCallbacks2
 import android.content.Context
 import androidx.room.Room
 import app.bulls.downloadmanager.browser.AdBlocker
@@ -90,7 +89,7 @@ class BullsApp : Application(), SingletonImageLoader.Factory {
     /** Android asks for memory back. Sleeping tabs reload when they are opened again. */
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) Graph.tabs.sleepOldTabs(if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) 1 else 2)
+        Graph.tabs.onMemoryNeeded(level)
     }
 }
 
@@ -155,7 +154,7 @@ object Graph {
     val logins: LoginAssistant by lazy {
         LoginAssistant(passwords, settings.flow, CoroutineScope(SupervisorJob() + Dispatchers.Main), SystemClock::elapsedRealtime)
     }
-    val tabs: TabManager by lazy { TabManager(context, database.browser(), adBlocker, mediaFinder, scripts, TabThumbnailManager(context.cacheDir, scope), playbackDatabase.positions(), scope, secureDns::isReady, logins) }
+    val tabs: TabManager by lazy { TabManager(context, database.browser(), adBlocker, mediaFinder, scripts, TabThumbnailManager(context.cacheDir, scope), playbackDatabase.positions(), scope, secureDns::isReady, logins, device.tabsAwake, { device.network.value.online }) }
 
     /** Asks yt-dlp which subtitles a video has. Empty when it has none or the site does not answer. */
     suspend fun subtitlesOf(task: DownloadTask): List<SubtitleTrack> = try {
@@ -204,6 +203,7 @@ object Graph {
         scope.launch {
             downloads.requeueInterrupted()
             vault.recover()
+            database.browser().trimHistory()
             playbackDatabase.positions().deleteOlderThan(System.currentTimeMillis() - 90L * 24 * 60 * 60 * 1000)
         }
     }

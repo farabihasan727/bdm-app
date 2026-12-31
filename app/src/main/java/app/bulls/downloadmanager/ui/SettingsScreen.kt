@@ -210,6 +210,9 @@ private fun SettingsList(settings: AppSettings, modifier: Modifier) {
         SwitchSetting("Background sound", "Music and speech go on when the screen is off or another app is open.", settings.backgroundPlay) {
             scope.launch { store.setBackgroundPlay(it) }
         }
+        SwitchSetting("Smoothest scrolling", "Uses the highest speed of a 90 or 120 Hz screen. Costs some battery, and rests while a video or battery saver is on.", settings.smoothScrolling) {
+            scope.launch { store.setSmoothScrolling(it) }
+        }
         SwitchSetting("Block screenshots in incognito", "Also hides incognito pages in the recent apps list.", settings.blockIncognitoScreenshots) {
             scope.launch { store.setBlockIncognitoScreenshots(it) }
         }

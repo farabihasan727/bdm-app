@@ -26,10 +26,13 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.AlertDialog
@@ -57,6 +60,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -95,8 +99,9 @@ enum class Section(val label: String, @DrawableRes val icon: Int) {
 }
 
 /** Tells the activity whether a video may float over other apps, and its shape. */
-data class VideoState(val canFloat: Boolean = false, val isWide: Boolean = true)
+data class VideoState(val canFloat: Boolean = false, val isWide: Boolean = true, val isOpen: Boolean = false)
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BullsRoot(
     section: Section,
@@ -119,11 +124,15 @@ fun BullsRoot(
 
     val player = Graph.player
     val videoState = when {
-        player.item != null -> VideoState(player.isPlaying && player.item?.isAudio == false && player.item?.isSecret == false, player.isWide != false)
-        tabs.fullscreenView != null -> VideoState(tabs.current?.isPlaying == true, tabs.current?.isWideVideo != false)
+        player.item != null -> VideoState(player.isPlaying && player.item?.isAudio == false && player.item?.isSecret == false, player.isWide != false, isOpen = true)
+        tabs.fullscreenView != null -> VideoState(tabs.current?.isPlaying == true, tabs.current?.isWideVideo != false, isOpen = true)
         else -> VideoState()
     }
     LaunchedEffect(videoState) { onVideoState(videoState) }
+    LaunchedEffect(Unit) {
+        repeat(2) { withFrameNanos {} } // The first screen comes first.
+        tabs.warmUp()
+    }
     val browserInFront = section == Section.BROWSER && player.item == null && !Graph.vaultLock.isOpen && !Graph.passwordLock.isOpen
     LaunchedEffect(browserInFront) { tabs.setBrowserInFront(browserInFront) }
 
@@ -265,7 +274,8 @@ fun BullsRoot(
                 if (section in Section.inBottomBar) SlimBottomBar(section, activeCount, onSection)
             },
         ) { padding ->
-            Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
+            // The keyboard changes the size once, not with every step of its movement. A web page is laid out again each time.
+            Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).windowInsetsPadding(WindowInsets.imeAnimationTarget)) {
                 AnimatedContent(
                     targetState = section,
                     modifier = Modifier.fillMaxSize(),

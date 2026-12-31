@@ -469,9 +469,6 @@ class DownloadManager(
     class RoomSegmentStore(private val dao: SegmentDao) : SegmentStore {
         override suspend fun load(taskId: Long) = dao.load(taskId)
         override suspend fun save(segments: List<Segment>) = dao.save(segments)
-        override suspend fun replace(taskId: Long, segments: List<Segment>) {
-            dao.clear(taskId)
-            dao.save(segments)
-        }
+        override suspend fun replace(taskId: Long, segments: List<Segment>) = dao.replace(taskId, segments)
     }
 }

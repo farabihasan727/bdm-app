@@ -71,6 +71,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.input.pointer.pointerInput
+import app.bulls.downloadmanager.browser.PageProblem
 import app.bulls.downloadmanager.Graph
 import app.bulls.downloadmanager.R
 import app.bulls.downloadmanager.browser.BatchBuilder
@@ -96,6 +104,9 @@ import app.bulls.downloadmanager.util.formatBytes
 import app.bulls.downloadmanager.util.formatDuration
 import app.bulls.downloadmanager.util.hostOf
 import app.bulls.downloadmanager.util.toBrowserUrl
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 private enum class Panel { NONE, BOOKMARKS, HISTORY, MEDIA, BATCH, CLEAR }
@@ -114,14 +125,13 @@ fun BrowserScreen(
     var panel by remember { mutableStateOf(Panel.NONE) }
 
     BackHandler(enabled = panel == Panel.NONE && (tab.url.isNotEmpty() || tab.webView != null)) { tabs.goBack() }
-    LaunchedEffect(tab, tab.webView) {
+    LaunchedEffect(tab, tab.webView, tab.problem) {
         Graph.secureDns.awaitReady()
         tabs.ensureLoaded(tab)
     }
 
     Column(Modifier.fillMaxSize()) {
         AddressBar(tab, settings, onPanel = { panel = it }, onTabs = onTabs, onSettings = onSettings, onDrawer = onDrawer)
-        if (tab.progress in 1..99) LinearProgressIndicator(progress = { tab.progress / 100f }, modifier = Modifier.fillMaxWidth())
         RefreshBanner(tab)
         Box(Modifier.weight(1f).fillMaxWidth()) {
             val view = tab.webView
@@ -143,9 +153,11 @@ fun BrowserScreen(
                     modifier = Modifier.fillMaxSize(),
                 )
             }
+            tab.problem?.let { PageProblemScreen(tab, it) }
+            PageProgress(tab, Modifier.align(Alignment.TopCenter))
             // The password question lies below the download buttons, so neither covers the other.
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
-                if (tab.url.isNotEmpty()) {
+                if (tab.url.isNotEmpty() && tab.problem == null) {
                     val videos = rememberBatch(tab).size
                     Column(
                         Modifier.align(Alignment.End).padding(16.dp),
@@ -173,6 +185,48 @@ fun BrowserScreen(
     PageDialogs(tab) { onDownload(DownloadRequest(it, linkedSubtitles(tab, it))) }
 }
 
+/**
+ * A thin line over the top of the page. It lies on the page and takes no room, so the page is not laid out again when the
+ * line comes and goes. Only the line itself is drawn anew while it grows.
+ */
+@Composable
+private fun PageProgress(tab: BrowserTab, modifier: Modifier) {
+    val part = remember(tab) { Animatable(1f) }
+    val color = MaterialTheme.colorScheme.primary
+    LaunchedEffect(tab) {
+        snapshotFlow { tab.progress / 100f }.collectLatest { next ->
+            if (next < part.value) part.snapTo(0f)
+            part.animateTo(next, tween(Motion.MEDIUM, easing = Motion.arrive))
+        }
+    }
+    Box(modifier.fillMaxWidth().height(3.dp).drawBehind { if (part.value < 1f) drawRect(color, size = Size(size.width * part.value, size.height)) })
+}
+
+/** Covers WebView's own error page, which is in small English print and offers nothing to do. */
+@Composable
+private fun PageProblemScreen(tab: BrowserTab, problem: PageProblem) {
+    val tabs = Graph.tabs
+    if (problem == PageProblem.OFFLINE) {
+        LaunchedEffect(tab, problem) {
+            Graph.device.network.first { it.online }
+            delay(800) // A new connection needs a moment before it carries anything.
+            tabs.reload(tab)
+        }
+    }
+    Column(
+        // Takes the touches, so nothing behind it can be tapped.
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).pointerInput(Unit) {}.verticalScroll(rememberScrollState()).padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+    ) {
+        AppIcon(R.drawable.ic_warning, null, size = 56.dp, tint = MaterialTheme.colorScheme.primary)
+        Text(problem.title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+        Text(hostOf(tab.url).removePrefix("www."), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        Text(problem.advice, textAlign = TextAlign.Center)
+        FilledTonalButton(onClick = { tabs.reload(tab) }) { Text("Try again") }
+    }
+}
+
 /** Four of these stand in the bar. A little narrower than high, so the address keeps enough room on small phones. */
 private val BAR_BUTTON = 44.dp
 
@@ -183,6 +237,8 @@ private fun AddressBar(tab: BrowserTab, settings: AppSettings, onPanel: (Panel) 
     var editing by remember { mutableStateOf(false) }
     var text by remember { mutableStateOf(TextFieldValue("")) }
     var menu by remember { mutableStateOf(false) }
+    // Changes twice for each page, not with every step of the progress.
+    val isLoading by remember(tab) { derivedStateOf { tab.progress in 1..99 } }
     val shown = if (editing) text else TextFieldValue(if (tab.url.isEmpty()) "" else hostOf(tab.url).removePrefix("www."))
 
     Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -224,7 +280,10 @@ private fun AddressBar(tab: BrowserTab, settings: AppSettings, onPanel: (Panel) 
                         field()
                     }
                     if (editing) SlimIconButton(R.drawable.ic_close, "Clear") { text = TextFieldValue("") }
-                    else if (tab.url.isNotEmpty()) SlimIconButton(R.drawable.ic_refresh, "Reload") { tab.webView?.reload() }
+                    else if (tab.url.isNotEmpty()) {
+                        if (isLoading) SlimIconButton(R.drawable.ic_close, "Stop loading") { tabs.stopLoading(tab) }
+                        else SlimIconButton(R.drawable.ic_refresh, "Reload") { tabs.reload(tab) }
+                    }
                 }
             },
         )

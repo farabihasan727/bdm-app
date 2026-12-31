@@ -117,13 +117,20 @@
   var mediaFile = /\.(mp4|webm|mkv|m4v|mov|m3u8|mpd)($|[?#])/i;
   var textFile = /\.(srt|vtt|ass|ssa)($|[?#])/i, textType = /vtt|subrip/i;
   var embed = /^https?:\/\/((www\.)?(youtube|youtube-nocookie)\.com\/embed\/|player\.vimeo\.com\/video\/|(www\.|geo\.)?dailymotion\.com\/(embed|player)|(www\.)?facebook\.com\/plugins\/video)/i;
-  var waiting = 0;
+  var waiting = 0, looked = new WeakMap();
+  // A player that stays the same is looked at a few times, because its title can come late, and then left alone.
+  function isNew(player) {
+    var sign = [player.currentSrc, player.getAttribute('src'), player.getAttribute('data-src'), player.videoHeight, player.childElementCount].join('|');
+    var old = looked.get(player);
+    if (!old || old.sign !== sign) looked.set(player, old = { sign: sign, times: 0 });
+    return ++old.times <= 5;
+  }
   function scan() {
     waiting = 0;
     if (document.hidden) return;
     try {
       var players = document.querySelectorAll('video'), i;
-      for (i = 0; i < players.length && i < 60; i++) if (counts(players[i])) look(players[i]); else skip(players[i]);
+      for (i = 0; i < players.length && i < 60; i++) if (!counts(players[i])) skip(players[i]); else if (isNew(players[i])) look(players[i]);
       var frames = document.querySelectorAll('iframe');
       for (i = 0; i < frames.length && i < 60; i++) {
         var address = frames[i].src || frames[i].getAttribute('data-src') || '';
@@ -132,13 +139,17 @@
       }
       var links = document.querySelectorAll('a[href]');
       for (i = 0; i < links.length && i < 1500; i++) {
-        if (textFile.test(links[i].href) && /^https?:/.test(links[i].href)) report('subfile', { u: links[i].href });
-        if (mediaFile.test(links[i].href)) report('file', { u: links[i].href, n: (links[i].textContent || '').replace(/\s+/g, ' ').trim().slice(0, 150) });
+        // The text as it is written costs almost nothing. The full address is worked out only for the few that matter.
+        var written = links[i].getAttribute('href') || '';
+        if (textFile.test(written) && /^https?:/.test(links[i].href)) report('subfile', { u: links[i].href });
+        if (mediaFile.test(written)) report('file', { u: links[i].href, n: (links[i].textContent || '').replace(/\s+/g, ' ').trim().slice(0, 150) });
       }
     } catch (e) {}
   }
   // Pages that load more videos while scrolling are scanned again, at most about once a second.
-  function scanSoon() { if (!waiting) waiting = setTimeout(scan, 900); }
+  // It waits for a moment in which the page has nothing to do, so scrolling does not stutter.
+  function scanCalmly() { if (window.requestIdleCallback) requestIdleCallback(scan, { timeout: 1500 }); else scan(); }
+  function scanSoon() { if (!waiting) waiting = setTimeout(scanCalmly, 900); }
   function watchPage() {
     scan();
     new MutationObserver(scanSoon).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['src', 'data-src'] });

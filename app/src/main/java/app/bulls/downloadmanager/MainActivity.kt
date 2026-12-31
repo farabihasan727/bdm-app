@@ -24,6 +24,7 @@ import androidx.core.content.ContextCompat
 import app.bulls.downloadmanager.ui.BullsRoot
 import app.bulls.downloadmanager.ui.Section
 import app.bulls.downloadmanager.ui.VideoState
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -34,6 +35,7 @@ class MainActivity : ComponentActivity() {
     private var started = false
     @Volatile
     private var keepSound = true
+    private var wantsSmooth = true
     private var settingsJob: Job? = null
     private var pickedFiles: ValueCallback<Array<Uri>>? = null
 
@@ -59,7 +61,6 @@ class MainActivity : ComponentActivity() {
                 false
             }
         }
-        tabs.blockServiceWorkerAds()
         if (savedInstanceState == null) handle(intent)
         Graph.scope.launch { tabs.restore() }
         followSettings()
@@ -69,6 +70,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         started = true
+        chooseScreenSpeed()
         Graph.tabs.onVisible()
         Graph.player.setPictureEnabled(true)
         Graph.scope.launch { Graph.downloads.startServiceIfNeeded() }
@@ -92,7 +94,15 @@ class MainActivity : ComponentActivity() {
 
     /** Follows the "background sound" setting while this screen exists. */
     private fun followSettings() {
-        settingsJob = Graph.scope.launch { Graph.settings.flow.collect { keepSound = it.backgroundPlay } }
+        settingsJob = Graph.scope.launch(Dispatchers.Main) {
+            Graph.settings.flow.collect {
+                keepSound = it.backgroundPlay
+                if (wantsSmooth != it.smoothScrolling) {
+                    wantsSmooth = it.smoothScrolling
+                    chooseScreenSpeed()
+                }
+            }
+        }
     }
 
     /** Someone who presses "louder" wants to hear the video, so a muted one gets its sound back. */
@@ -102,10 +112,28 @@ class MainActivity : ComponentActivity() {
         return super.onKeyDown(keyCode, event)
     }
 
+    /**
+     * Many phones show unknown apps with 60 pictures a second although the screen can do 90 or 120. Asked for it, they
+     * scroll visibly smoother. A video needs no more than its own pictures, and saving power goes first.
+     */
+    private fun chooseScreenSpeed() {
+        @Suppress("DEPRECATION")
+        val screen = (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) display else windowManager.defaultDisplay) ?: return
+        val now = screen.mode
+        val fastest = screen.supportedModes.filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight }.maxByOrNull { it.refreshRate }
+        val wanted = if (wantsSmooth && !video.isOpen && !Graph.device.savesPower && fastest != null) fastest.modeId else 0
+        val look = window.attributes
+        if (look.preferredDisplayModeId != wanted) {
+            look.preferredDisplayModeId = wanted
+            window.attributes = look
+        }
+    }
+
     // region Floating window
 
     private fun onVideoState(state: VideoState) {
         video = state
+        chooseScreenSpeed()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             try {
                 setPictureInPictureParams(pipParams())

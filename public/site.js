@@ -58,14 +58,16 @@ function show() {
   if (!newest) return;
 
   $('facts').textContent = both(`সংস্করণ ${digits(newest.name)}, ${sizeOf(newest.main.size)}`, `Version ${newest.name}, ${sizeOf(newest.main.size)}`);
-  if (link(newest.main)) $('get').href = link(newest.main);
+  if (link(newest.main)) [$('get'), ...document.querySelectorAll('[data-get-again]')].forEach((button) => { button.href = link(newest.main); });
   if (link(newest.old)) $('get-old').href = link(newest.old);
 
   const total = versions.reduce((sum, version) => sum + version.downloads, 0);
   $('count').hidden = false;
-  $('count').textContent = total === 0
+  $('total').hidden = total === 0;
+  $('count-words').textContent = total === 0
     ? both('একদম নতুন। প্রথম ডাউনলোডটি আপনারই হতে পারে।', 'Brand new. Yours can be the first download.')
-    : both(`এ পর্যন্ত ${number(total)} বার ডাউনলোড হয়েছে।`, `Downloaded ${number(total)} ${total === 1 ? 'time' : 'times'} so far.`);
+    : both('বার ডাউনলোড হয়েছে', total === 1 ? 'download so far' : 'downloads so far');
+  countTo(total);
 
   const list = points(newest.notes);
   $('news').hidden = list.length === 0 && versions.length < 2;
@@ -85,6 +87,20 @@ function show() {
     $('sum').textContent = sum;
     $('copy-sum').hidden = false;
   }
+}
+
+/** Runs up to the number once. After that it only changes the digits, for the other language. */
+let counted = false;
+function countTo(total) {
+  const from = performance.now();
+  const isStill = counted || total < 10 || matchMedia('(prefers-reduced-motion: reduce)').matches;
+  counted = true;
+  const step = (now) => {
+    const part = isStill ? 1 : Math.min(1, (now - from) / 1100);
+    $('total').textContent = number(Math.round(total * (1 - (1 - part) ** 3)));
+    if (part < 1) requestAnimationFrame(step);
+  };
+  step(from);
 }
 
 async function ask(address) {
@@ -160,6 +176,15 @@ function horizon() {
 }
 new ResizeObserver(horizon).observe(document.body);
 horizon();
+
+// The small button comes when the large one has left the screen, and goes again before the last one.
+const near = { hero: true, end: false };
+const watch = (name, element) => new IntersectionObserver(([entry]) => {
+  near[name] = entry.isIntersecting;
+  $('near').classList.toggle('here', !near.hero && !near.end);
+}).observe(element);
+watch('hero', $('get'));
+watch('end', document.querySelector('footer'));
 
 const isPhone = /Android/i.test(navigator.userAgent);
 if (isPhone) {

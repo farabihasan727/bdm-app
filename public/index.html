@@ -15,6 +15,7 @@
 <link rel="stylesheet" href="site.css">
 <script src="language.js"></script>
 <script src="site.js" defer></script>
+<script src="demo.js" defer></script>
 </head>
 <body>
 
@@ -29,7 +30,7 @@
   <section class="hero wide">
     <div class="words">
       <h1>
-        <span class="bn"><span>বিজ্ঞাপন ছাড়া ব্রাউজার।</span> <span>পুরো গতির ডাউনলোড।</span></span>
+        <span class="bn"><span>বিজ্ঞাপন ছাড়া ব্রাউজার।</span> <span>দ্রুত গতির ডাউনলোড।</span></span>
         <span class="en"><span>A browser without ads.</span> <span>Downloads at full speed.</span></span>
       </h1>
       <p class="lead">
@@ -39,7 +40,11 @@
     </div>
 
     <div class="run">
-      <img class="bull" src="bull.webp" alt="" width="855" height="489">
+      <div class="scene" aria-hidden="true">
+        <span class="sun"></span>
+        <span class="wind"><i></i><i></i><i></i><i></i><i></i><i></i></span>
+        <img class="bull" src="bull.webp" alt="" width="855" height="489">
+      </div>
       <a class="get" data-get href="https://github.com/farabihasan727/bdm-app/releases/latest/download/BDM.apk">
         <span class="parts" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
         <span class="say">
@@ -50,7 +55,7 @@
     </div>
 
     <div class="under">
-      <p class="count" data-count hidden></p>
+      <p class="count" data-count hidden><strong data-total></strong> <span data-count-words></span></p>
       <p class="fits" data-fits>
         <span class="bn">Android 8.0 বা নতুন যেকোনো ফোনে চলে।</span>
         <span class="en">Works on any phone with Android 8.0 or newer.</span>
@@ -64,6 +69,96 @@
       <div></div>
       <figcaption><span class="bn">ফোনের ক্যামেরা দিয়ে স্ক্যান করলে এই পাতা ফোনে খুলবে।</span><span class="en">Scan it with your phone's camera to open this page there.</span></figcaption>
     </figure>
+  </section>
+
+  <section class="demo" id="demo">
+    <div class="wide">
+      <div class="tell">
+        <h2><span class="bn">এক ফাইল, আট ভাগে একসাথে</span><span class="en">One file, eight parts at once</span></h2>
+        <p><span class="bn">বড় ফাইলকে ১৬টি পর্যন্ত ভাগ করে সব ভাগ একসাথে নামায়। এখানে নিজেই চালিয়ে দেখুন: থামান, নেট বন্ধ করুন, আবার চালু করুন। যেখানে থেমেছিল সেখান থেকেই শুরু হয়।</span><span class="en">A large file is split into up to 16 parts that all arrive together. Try it here: pause it, cut the internet, bring it back. It goes on exactly where it stopped.</span></p>
+        <button class="switch" type="button" role="switch" aria-checked="true" data-net><i></i><span class="bn">ইন্টারনেট</span><span class="en">Internet</span></button>
+      </div>
+      <div class="phone" lang="en">
+        <p class="bar"><b>Downloads</b><span>Active</span></p>
+        <div class="task" data-task>
+          <div class="thumb"><svg class="boat" viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><path fill="#ffcf70" d="M0 0h320v180H0z"/><circle cx="222" cy="74" r="34" fill="#fff1c4"/><path fill="#e98a3a" d="M0 92c40-16 74-14 108-4s60 8 96-2 78-8 116 4v20H0z"/><path fill="#1f6f86" d="M0 104h320v76H0z"/><path fill="#ffe3a1" opacity=".7" d="M190 114h66v3h-66zM202 126h44v3h-44zM184 139h78v3h-78z"/><g class="sail"><path fill="#fff" d="M112 34c30 14 38 52 12 82h-12z"/><path fill="#a83508" d="M112 62c20 2 29 6 30 12-2 6-10 9-30 11z"/><path fill="#10233a" d="M108 26h5v96h-5zM62 118c26 10 74 10 108-4-8 24-22 32-46 32-28 0-48-6-62-28z"/></g><path fill="#175569" d="M0 152c30-7 52-7 82 0s54 7 84 0 52-7 82 0 48 6 72 0v28H0z"/></svg></div>
+          <div class="about">
+            <b>river-morning.mp4</b>
+            <small data-line>0 of 248 MB</small>
+          </div>
+          <button type="button" class="round" data-pause aria-label="Pause"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="ispause" d="M7 5h4v14H7zM13 5h4v14h-4z"/><path class="isplay" d="M8 5l11 7-11 7z"/></svg></button>
+          <div class="eight" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        </div>
+        <p class="bar"><span>Completed</span></p>
+        <div class="task done"><div class="thumb song"></div><div class="about"><b>evening-raga.mp3</b><small>9 MB, Music</small></div></div>
+        <div class="task done"><div class="thumb page"></div><div class="about"><b>class-notes.pdf</b><small>3 MB, Documents</small></div></div>
+        <p class="sample"><span class="bn">নমুনা, আসল ডাউনলোড নয়</span><span class="en">A sample, not a real download</span></p>
+      </div>
+    </div>
+  </section>
+
+  <section class="wide more">
+    <h2><span class="bn">চেপে দেখুন</span><span class="en">Try the rest</span></h2>
+    <div class="panels">
+      <article class="panel ads" data-ads>
+        <div class="talk">
+          <h3><span class="bn">বিজ্ঞাপন উধাও</span><span class="en">The ads are gone</span></h3>
+          <p><span class="bn">বিজ্ঞাপন, নজরদারি আর পপ-আপ আটকে দেয়। চাইলে কোনো সাইটে বন্ধ রাখা যায়।</span><span class="en">Ads, trackers and pop-ups are blocked. You can switch this off for any site.</span></p>
+          <button class="switch" type="button" role="switch" aria-checked="false" data-block><i></i><span class="bn">বিজ্ঞাপন আটকান</span><span class="en">Block ads</span></button>
+        </div>
+        <div class="web" aria-hidden="true">
+          <b></b><u></u><u class="short"></u>
+          <div class="ad"><span><span class="bn">বিজ্ঞাপন</span><span class="en">AD</span></span></div>
+          <u></u><u></u><u class="short"></u>
+          <div class="ad"><span><span class="bn">বিজ্ঞাপন</span><span class="en">AD</span></span></div>
+          <u></u><u class="short"></u>
+        </div>
+      </article>
+
+      <article class="panel subs">
+        <div class="screen"><svg class="boat" viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><path fill="#ffcf70" d="M0 0h320v180H0z"/><circle cx="222" cy="74" r="34" fill="#fff1c4"/><path fill="#e98a3a" d="M0 92c40-16 74-14 108-4s60 8 96-2 78-8 116 4v20H0z"/><path fill="#1f6f86" d="M0 104h320v76H0z"/><path fill="#ffe3a1" opacity=".7" d="M190 114h66v3h-66zM202 126h44v3h-44zM184 139h78v3h-78z"/><g class="sail"><path fill="#fff" d="M112 34c30 14 38 52 12 82h-12z"/><path fill="#a83508" d="M112 62c20 2 29 6 30 12-2 6-10 9-30 11z"/><path fill="#10233a" d="M108 26h5v96h-5zM62 118c26 10 74 10 108-4-8 24-22 32-46 32-28 0-48-6-62-28z"/></g><path fill="#175569" d="M0 152c30-7 52-7 82 0s54 7 84 0 52-7 82 0 48 6 72 0v28H0z"/></svg>
+          <p class="said" data-said aria-live="polite"><span class="bn">নৌকাটা আজ কত দূর যাবে?</span><span class="en">নৌকাটা আজ কত দূর যাবে?</span></p>
+        </div>
+        <div class="talk">
+          <h3><span class="bn">ভিডিওর কথা শুনে সাবটাইটেল</span><span class="en">Subtitles made by listening</span></h3>
+          <p><span class="bn">AI ফোনের ভেতরেই কথা শুনে লেখে, ভিডিও কোথাও পাঠায় না। কঠিন উচ্চারণে ভুল হতে পারে।</span><span class="en">The AI listens on the phone itself and sends the video nowhere. It can mishear difficult speech.</span></p>
+          <div class="pick" role="group" data-pick>
+            <button type="button" aria-pressed="true" data-as="spoken"><span class="bn">যে ভাষায় বলা</span><span class="en">As spoken</span></button>
+            <button type="button" aria-pressed="false" data-as="english">English</button>
+          </div>
+        </div>
+      </article>
+
+      <article class="panel find">
+        <h3><span class="bn">ভিডিও চালালেই বোতাম হাজির</span><span class="en">Play a video, get a button</span></h3>
+        <p><span class="bn">কোয়ালিটি বা শুধু গান বেছে নিন।</span><span class="en">Pick a quality, or only the sound.</span></p>
+        <div class="sizes" role="group" data-sizes>
+          <button type="button" aria-pressed="false">1080p</button>
+          <button type="button" aria-pressed="true">720p</button>
+          <button type="button" aria-pressed="false">480p</button>
+          <button type="button" aria-pressed="false">MP3</button>
+        </div>
+      </article>
+
+      <article class="panel vault" data-vault>
+        <h3><span class="bn">গোপন ভল্ট</span><span class="en">A private vault</span></h3>
+        <p><span class="bn">PIN বা আঙুলের ছাপ ছাড়া খোলে না, গ্যালারিতেও দেখা যায় না।</span><span class="en">It opens only with a PIN or your fingerprint, and the gallery never shows it.</span></p>
+        <button class="safe" type="button" aria-pressed="false" data-open>
+          <span class="tiles" aria-hidden="true"><svg class="boat" viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><path fill="#ffcf70" d="M0 0h320v180H0z"/><circle cx="222" cy="74" r="34" fill="#fff1c4"/><path fill="#e98a3a" d="M0 92c40-16 74-14 108-4s60 8 96-2 78-8 116 4v20H0z"/><path fill="#1f6f86" d="M0 104h320v76H0z"/><path fill="#ffe3a1" opacity=".7" d="M190 114h66v3h-66zM202 126h44v3h-44zM184 139h78v3h-78z"/><g class="sail"><path fill="#fff" d="M112 34c30 14 38 52 12 82h-12z"/><path fill="#a83508" d="M112 62c20 2 29 6 30 12-2 6-10 9-30 11z"/><path fill="#10233a" d="M108 26h5v96h-5zM62 118c26 10 74 10 108-4-8 24-22 32-46 32-28 0-48-6-62-28z"/></g><path fill="#175569" d="M0 152c30-7 52-7 82 0s54 7 84 0 52-7 82 0 48 6 72 0v28H0z"/></svg><i></i><i></i></span>
+          <span class="lid"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 10V8a6 6 0 0 1 12 0v2h1v11H5V10zm3 0h6V8a3 3 0 0 0-6 0z"/></svg><span class="bn">খুলে দেখুন</span><span class="en">Unlock it</span></span>
+        </button>
+      </article>
+
+      <article class="panel quiet">
+        <h3><span class="bn">আরও আছে</span><span class="en">And also</span></h3>
+        <ul>
+          <li><span class="bn">দুই আঙুলে জুম, টেনে এগোনো, স্ক্রিন বন্ধেও গান</span><span class="en">Pinch to zoom, swipe to seek, music with the screen off</span></li>
+          <li><span class="bn">Cloudflare, Google, Quad9 বা AdGuard-এর নিরাপদ DNS</span><span class="en">Secure DNS from Cloudflare, Google, Quad9 or AdGuard</span></li>
+          <li><span class="bn">ফোনের লক দিয়ে সুরক্ষিত পাসওয়ার্ড ম্যানেজার</span><span class="en">A password manager behind your screen lock</span></li>
+          <li><span class="bn">পুরো পেজ বাংলায় অনুবাদ</span><span class="en">Whole pages translated to Bangla</span></li>
+        </ul>
+      </article>
+    </div>
   </section>
 
   <section class="steps" id="install">
@@ -85,44 +180,6 @@
       </ol>
       <p class="note"><span class="bn">এরপর নতুন সংস্করণ অ্যাপের ভেতর থেকেই নেওয়া যায়। ডাউনলোড ও সেটিংস থেকে যায়।</span><span class="en">After this you get new versions inside the app. Your downloads and settings stay.</span></p>
     </div>
-  </section>
-
-  <section class="wide does">
-    <h2><span class="bn">যা যা করা যায়</span><span class="en">What it can do</span></h2>
-    <dl>
-      <div>
-        <dt><span class="bn">এক ফাইল, অনেক ভাগে</span><span class="en">One file, many parts</span></dt>
-        <dd><span class="bn">বড় ফাইল একসাথে ১৬টি পর্যন্ত ভাগে নামে। নেট চলে গেলে বা থামালে সেখান থেকেই আবার শুরু হয়।</span><span class="en">A large file arrives in up to 16 parts at once. After a pause or a lost connection it goes on where it stopped.</span></dd>
-      </div>
-      <div>
-        <dt><span class="bn">পেজের ভিডিও খুঁজে দেয়</span><span class="en">Finds the video on a page</span></dt>
-        <dd><span class="bn">ভিডিও চালালেই ডাউনলোড বোতাম আসে, সাথে কোয়ালিটি ও সাবটাইটেল বেছে নেওয়ার তালিকা।</span><span class="en">Play a video and the download button appears, with a list of qualities and subtitles.</span></dd>
-      </div>
-      <div>
-        <dt><span class="bn">বিজ্ঞাপন ও পপ-আপ বন্ধ</span><span class="en">No ads, no pop-ups</span></dt>
-        <dd><span class="bn">বিজ্ঞাপন আর নজরদারি আটকায় EasyList-এর তালিকা দিয়ে। কোনো সাইটে চাইলে বন্ধ রাখা যায়।</span><span class="en">Ads and trackers are blocked with the EasyList filters. You can switch this off for any site.</span></dd>
-      </div>
-      <div>
-        <dt><span class="bn">গোপন ভল্ট</span><span class="en">A private vault</span></dt>
-        <dd><span class="bn">ভিডিও PIN বা আঙুলের ছাপ দিয়ে লুকিয়ে রাখুন। গ্যালারিতে দেখা যায় না।</span><span class="en">Keep videos behind a PIN or your fingerprint. They do not show up in the gallery.</span></dd>
-      </div>
-      <div>
-        <dt><span class="bn">নিজস্ব প্লেয়ার</span><span class="en">Its own player</span></dt>
-        <dd><span class="bn">আঙুল টেনে এগোনো, দুই আঙুলে জুম, আলো ও শব্দ বদলানো। স্ক্রিন বন্ধ থাকলেও গান চলে।</span><span class="en">Swipe to seek, pinch to zoom, change brightness and volume. Music goes on with the screen off.</span></dd>
-      </div>
-      <div>
-        <dt><span class="bn">AI সাবটাইটেল</span><span class="en">AI subtitles</span></dt>
-        <dd><span class="bn">ভিডিওর কথা শুনে সাবটাইটেল লেখে, চাইলে ইংরেজিতে। ভিডিও ফোনের বাইরে যায় না।</span><span class="en">Listens to a video and writes the subtitles, in English if you like. The video never leaves the phone.</span></dd>
-      </div>
-      <div>
-        <dt><span class="bn">নিরাপদ DNS</span><span class="en">Secure DNS</span></dt>
-        <dd><span class="bn">Cloudflare, Google, Quad9 বা AdGuard-এর এনক্রিপ্ট করা DNS বেছে নিন।</span><span class="en">Choose encrypted DNS from Cloudflare, Google, Quad9 or AdGuard.</span></dd>
-      </div>
-      <div>
-        <dt><span class="bn">পাসওয়ার্ড ম্যানেজার</span><span class="en">Password manager</span></dt>
-        <dd><span class="bn">লগইন মনে রাখে ফোনের ভেতরেই, এনক্রিপ্ট করে। খুলতে ফোনের লক লাগে।</span><span class="en">Remembers your logins on the phone, encrypted. Opening it takes your screen lock.</span></dd>
-      </div>
-    </dl>
   </section>
 
   <section class="wide news" data-news hidden>
@@ -186,14 +243,22 @@
 
 <footer>
   <div class="wide">
-    <button class="share" type="button" data-share><span class="bn">বন্ধুকে পাঠান</span><span class="en">Send it to a friend</span></button>
-    <p>
-      <a href="https://github.com/farabihasan727/bdm-app"><span class="bn">সোর্স কোড</span><span class="en">Source code</span></a>
-      <a href="https://github.com/farabihasan727/bdm-app/releases"><span class="bn">সব ফাইল</span><span class="en">All files</span></a>
-      <a href="https://github.com/farabihasan727/bdm-app/blob/HEAD/LICENSE"><span class="bn">লাইসেন্স: GPL-3.0</span><span class="en">Licence: GPL-3.0</span></a>
-    </p>
+    <img src="bull.webp" alt="" width="855" height="489" loading="lazy">
+    <div>
+      <p class="last"><span class="bn">এবার নিজের ফোনে চালান।</span><span class="en">Now run it on your own phone.</span></p>
+      <p class="two-buttons">
+        <a class="solid" data-get-again href="https://github.com/farabihasan727/bdm-app/releases/latest/download/BDM.apk"><span class="bn">APK ডাউনলোড করুন</span><span class="en">Download the APK</span></a>
+        <button class="share" type="button" data-share><span class="bn">বন্ধুকে পাঠান</span><span class="en">Send it to a friend</span></button>
+      </p>
+      <p class="links">
+        <a href="https://github.com/farabihasan727/bdm-app"><span class="bn">সোর্স কোড</span><span class="en">Source code</span></a>
+        <a href="https://github.com/farabihasan727/bdm-app/releases"><span class="bn">সব ফাইল</span><span class="en">All files</span></a>
+        <a href="https://github.com/farabihasan727/bdm-app/blob/HEAD/LICENSE"><span class="bn">লাইসেন্স: GPL-3.0</span><span class="en">Licence: GPL-3.0</span></a>
+      </p>
+    </div>
   </div>
 </footer>
+<a class="near" data-near data-get-again href="https://github.com/farabihasan727/bdm-app/releases/latest/download/BDM.apk"><span class="bn">APK ডাউনলোড করুন</span><span class="en">Download the APK</span></a>
 <p class="told" role="status" data-told></p>
 </body>
 </html>

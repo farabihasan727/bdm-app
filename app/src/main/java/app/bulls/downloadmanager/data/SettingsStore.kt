@@ -53,6 +53,8 @@ data class AppSettings(
     val blockPopups: Boolean = true,
     /** Keeps the sound of a video going when the screen is off. */
     val backgroundPlay: Boolean = true,
+    /** The screen's highest speed, on phones that have 90 Hz or more. */
+    val smoothScrolling: Boolean = true,
     val wifiOnly: Boolean = false,
     /** Videos, Music and so on get their own folders. */
     val sortByType: Boolean = true,
@@ -93,6 +95,7 @@ class SettingsStore(private val context: Context) {
         val blockScreenshots = booleanPreferencesKey("block_incognito_screenshots")
         val blockPopups = booleanPreferencesKey("block_popups")
         val backgroundPlay = booleanPreferencesKey("background_play")
+        val smoothScrolling = booleanPreferencesKey("smooth_scrolling")
         val wifiOnly = booleanPreferencesKey("wifi_only")
         val sortByType = booleanPreferencesKey("sort_by_type")
         val saveFolder = stringPreferencesKey("save_folder")
@@ -131,6 +134,7 @@ class SettingsStore(private val context: Context) {
         blockIncognitoScreenshots = this[Keys.blockScreenshots] ?: false,
         blockPopups = this[Keys.blockPopups] ?: true,
         backgroundPlay = this[Keys.backgroundPlay] ?: true,
+        smoothScrolling = this[Keys.smoothScrolling] ?: true,
         wifiOnly = this[Keys.wifiOnly] ?: false,
         sortByType = this[Keys.sortByType] ?: true,
         saveFolder = this[Keys.saveFolder],
@@ -168,6 +172,7 @@ class SettingsStore(private val context: Context) {
     suspend fun setBlockIncognitoScreenshots(value: Boolean) = save { it[Keys.blockScreenshots] = value }
     suspend fun setBlockPopups(value: Boolean) = save { it[Keys.blockPopups] = value }
     suspend fun setBackgroundPlay(value: Boolean) = save { it[Keys.backgroundPlay] = value }
+    suspend fun setSmoothScrolling(value: Boolean) = save { it[Keys.smoothScrolling] = value }
     suspend fun setWifiOnly(value: Boolean) = save { it[Keys.wifiOnly] = value }
     suspend fun setSortByType(value: Boolean) = save { it[Keys.sortByType] = value }
     suspend fun setSaveFolder(value: String?) = save { if (value == null) it.remove(Keys.saveFolder) else it[Keys.saveFolder] = value }
