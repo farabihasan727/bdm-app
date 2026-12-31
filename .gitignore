@@ -1,0 +1,15 @@
+*.iml
+.gradle/
+.kotlin/
+.idea/
+build/
+local.properties
+*.keystore
+app/libs/
+signing/
+*.jks
+*SECRET*
+apk/
+build.log
+notes.md
+.vercel/

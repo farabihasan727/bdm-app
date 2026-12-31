@@ -1,0 +1,37 @@
+name: Build and publish
+on:
+  push:
+    paths: ['BDM.zip', '.github/workflows/build.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: build
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.ref_name }}
+      - name: Put the files of BDM.zip into the repository
+        run: |
+          [ -f BDM.zip ] || exit 0
+          if unzip -Z1 BDM.zip | grep -iE '\.(jks|keystore)$|(^|/)\.github/|SECRET'; then
+            echo "BDM.zip holds something that must stay private or cannot be replaced. Nothing was published."
+            exit 1
+          fi
+          unzip -q BDM.zip -d "$RUNNER_TEMP/new"
+          test -f "$RUNNER_TEMP/new/BDM/tools/build-apk.sh"
+          find . -mindepth 1 -maxdepth 1 ! -name .git ! -name .github -exec rm -rf {} +
+          cp -a "$RUNNER_TEMP/new/BDM/." .
+          git config user.name "$GITHUB_ACTOR"
+          git config user.email "$GITHUB_ACTOR_ID+$GITHUB_ACTOR@users.noreply.github.com"
+          git add -A
+          git commit -qm "Update from BDM.zip" || exit 0
+          git push
+      - name: Build the APKs
+        run: |
+          if [ -f tools/build-apk.sh ]; then bash tools/build-apk.sh; else echo "Upload BDM.zip first."; fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BDM_SIGNING: ${{ secrets.BDM_SIGNING }}

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Notifications. The colours of the screens are in ui/Theme.kt. -->
+    <color name="orange">#FFFF7A00</color>
+    <!-- Behind the first picture while the app opens. The same as "surface" in ui/Theme.kt. -->
+    <color name="window">#FFFEF8F4</color>
+</resources>

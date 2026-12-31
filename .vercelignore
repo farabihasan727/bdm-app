@@ -1,0 +1,7 @@
+app
+gradle
+gradle*
+tools
+*.kts
+*.zip
+LICENSE

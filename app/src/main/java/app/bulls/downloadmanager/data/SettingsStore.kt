@@ -1,0 +1,212 @@
+package app.bulls.downloadmanager.data
+
+import android.content.Context
+import androidx.compose.runtime.Immutable
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import app.bulls.downloadmanager.net.DoHConfig
+import app.bulls.downloadmanager.net.DoHProvider
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+private val Context.dataStore by preferencesDataStore(name = "settings")
+
+enum class ThemeMode(val label: String) { SYSTEM("System"), LIGHT("Light"), DARK("Dark") }
+
+enum class SearchEngine(val label: String, val queryUrl: String) {
+    GOOGLE("Google", "https://www.google.com/search?q="),
+    DUCKDUCKGO("DuckDuckGo", "https://duckduckgo.com/?q="),
+    BING("Bing", "https://www.bing.com/search?q="),
+}
+
+/** Letters of the subtitles in the app's own player, in sp. */
+enum class SubtitleSize(val label: String, val sp: Float) { SMALL("Small", 15f), MEDIUM("Medium", 19f), LARGE("Large", 25f) }
+
+/** What the user wants to notice about downloads. */
+@Immutable
+data class NotificationChoice(
+    val isOn: Boolean = true,
+    val sound: Boolean = false,
+    val vibrate: Boolean = false,
+    /** A window that slides in from the top when a download ends, and the progress in the status bar. */
+    val window: Boolean = true,
+)
+
+@Immutable
+data class AppSettings(
+    val theme: ThemeMode = ThemeMode.SYSTEM,
+    val threads: Int = 8,
+    val parallelDownloads: Int = 3,
+    val turbo: Boolean = false,
+    val adBlock: Boolean = true,
+    val adBlockOffHosts: Set<String> = emptySet(),
+    val searchEngine: SearchEngine = SearchEngine.GOOGLE,
+    /** Reads qualities as soon as a video page opens on YouTube and similar sites. */
+    val autoQualities: Boolean = true,
+    val blockIncognitoScreenshots: Boolean = false,
+    val blockPopups: Boolean = true,
+    /** Keeps the sound of a video going when the screen is off. */
+    val backgroundPlay: Boolean = true,
+    val wifiOnly: Boolean = false,
+    /** Videos, Music and so on get their own folders. */
+    val sortByType: Boolean = true,
+    /** A folder the user picked, as Android's address for it. Null means Download/BULLS. */
+    val saveFolder: String? = null,
+    val clipboardLinks: Boolean = true,
+    /** Chooses subtitles by itself when a video has them. */
+    val autoSubtitles: Boolean = true,
+    /** Language code of the subtitles that were chosen last. */
+    val subtitleLanguage: String = "",
+    val subtitleSize: SubtitleSize = SubtitleSize.MEDIUM,
+    /** True once the battery question has been shown. */
+    val batteryAsked: Boolean = false,
+    val doh: DoHConfig = DoHConfig(),
+    val notifications: NotificationChoice = NotificationChoice(),
+    /** The password manager asks after a sign-in, and offers saved ones. Never in incognito. */
+    val offerPasswords: Boolean = true,
+    val fillPasswords: Boolean = true,
+    val lastYtDlpUpdate: Long = 0,
+    val lastFilterUpdate: Long = 0,
+    /** Looks for a new version of the app once a day. */
+    val checkUpdates: Boolean = true,
+    val lastUpdateCheck: Long = 0,
+    /** The version that the user put off. The app does not ask about it again by itself. */
+    val skippedUpdate: Int = 0,
+)
+
+class SettingsStore(private val context: Context) {
+    private object Keys {
+        val theme = stringPreferencesKey("theme")
+        val threads = intPreferencesKey("threads")
+        val parallel = intPreferencesKey("parallel")
+        val turbo = booleanPreferencesKey("turbo")
+        val adBlock = booleanPreferencesKey("adblock")
+        val adBlockOffHosts = stringSetPreferencesKey("adblock_off_hosts")
+        val searchEngine = stringPreferencesKey("search_engine")
+        val autoQualities = booleanPreferencesKey("auto_qualities")
+        val blockScreenshots = booleanPreferencesKey("block_incognito_screenshots")
+        val blockPopups = booleanPreferencesKey("block_popups")
+        val backgroundPlay = booleanPreferencesKey("background_play")
+        val wifiOnly = booleanPreferencesKey("wifi_only")
+        val sortByType = booleanPreferencesKey("sort_by_type")
+        val saveFolder = stringPreferencesKey("save_folder")
+        val clipboardLinks = booleanPreferencesKey("clipboard_links")
+        val autoSubtitles = booleanPreferencesKey("auto_subtitles")
+        val subtitleLanguage = stringPreferencesKey("subtitle_language")
+        val subtitleSize = stringPreferencesKey("subtitle_size")
+        val dohProvider = stringPreferencesKey("doh_provider")
+        val dohCustomUrl = stringPreferencesKey("doh_custom_url")
+        val dohStronger = booleanPreferencesKey("doh_stronger")
+        val notifications = booleanPreferencesKey("notifications")
+        val notificationSound = booleanPreferencesKey("notification_sound")
+        val notificationVibrate = booleanPreferencesKey("notification_vibrate")
+        val notificationWindow = booleanPreferencesKey("notification_window")
+        val offerPasswords = booleanPreferencesKey("offer_passwords")
+        val fillPasswords = booleanPreferencesKey("fill_passwords")
+        val batteryAsked = booleanPreferencesKey("battery_asked")
+        val lastYtDlpUpdate = longPreferencesKey("last_ytdlp_update")
+        val lastFilterUpdate = longPreferencesKey("last_filter_update")
+        val checkUpdates = booleanPreferencesKey("check_updates")
+        val lastUpdateCheck = longPreferencesKey("last_update_check")
+        val skippedUpdate = intPreferencesKey("skipped_update")
+    }
+
+    val flow: Flow<AppSettings> = context.dataStore.data.map { it.toSettings() }
+
+    private fun Preferences.toSettings() = AppSettings(
+        theme = ThemeMode.entries.firstOrNull { it.name == this[Keys.theme] } ?: ThemeMode.SYSTEM,
+        threads = (this[Keys.threads] ?: 8).coerceIn(1, MAX_PARTS),
+        parallelDownloads = (this[Keys.parallel] ?: 3).coerceIn(1, MAX_PARALLEL),
+        turbo = this[Keys.turbo] ?: false,
+        adBlock = this[Keys.adBlock] ?: true,
+        adBlockOffHosts = this[Keys.adBlockOffHosts] ?: emptySet(),
+        searchEngine = SearchEngine.entries.firstOrNull { it.name == this[Keys.searchEngine] } ?: SearchEngine.GOOGLE,
+        autoQualities = this[Keys.autoQualities] ?: true,
+        blockIncognitoScreenshots = this[Keys.blockScreenshots] ?: false,
+        blockPopups = this[Keys.blockPopups] ?: true,
+        backgroundPlay = this[Keys.backgroundPlay] ?: true,
+        wifiOnly = this[Keys.wifiOnly] ?: false,
+        sortByType = this[Keys.sortByType] ?: true,
+        saveFolder = this[Keys.saveFolder],
+        clipboardLinks = this[Keys.clipboardLinks] ?: true,
+        autoSubtitles = this[Keys.autoSubtitles] ?: true,
+        subtitleLanguage = this[Keys.subtitleLanguage].orEmpty(),
+        subtitleSize = SubtitleSize.entries.firstOrNull { it.name == this[Keys.subtitleSize] } ?: SubtitleSize.MEDIUM,
+        batteryAsked = this[Keys.batteryAsked] ?: false,
+        doh = DoHConfig(
+            DoHProvider.entries.firstOrNull { it.name == this[Keys.dohProvider] } ?: DoHProvider.OFF,
+            this[Keys.dohCustomUrl].orEmpty(),
+            this[Keys.dohStronger] ?: false,
+        ),
+        notifications = NotificationChoice(
+            this[Keys.notifications] ?: true,
+            this[Keys.notificationSound] ?: false,
+            this[Keys.notificationVibrate] ?: false,
+            this[Keys.notificationWindow] ?: true,
+        ),
+        offerPasswords = this[Keys.offerPasswords] ?: true,
+        fillPasswords = this[Keys.fillPasswords] ?: true,
+        lastYtDlpUpdate = this[Keys.lastYtDlpUpdate] ?: 0L,
+        lastFilterUpdate = this[Keys.lastFilterUpdate] ?: 0L,
+        checkUpdates = this[Keys.checkUpdates] ?: true,
+        lastUpdateCheck = this[Keys.lastUpdateCheck] ?: 0L,
+        skippedUpdate = this[Keys.skippedUpdate] ?: 0,
+    )
+
+    suspend fun setTheme(value: ThemeMode) = save { it[Keys.theme] = value.name }
+    suspend fun setThreads(value: Int) = save { it[Keys.threads] = value }
+    suspend fun setParallelDownloads(value: Int) = save { it[Keys.parallel] = value }
+    suspend fun setTurbo(value: Boolean) = save { it[Keys.turbo] = value }
+    suspend fun setAdBlock(value: Boolean) = save { it[Keys.adBlock] = value }
+    suspend fun setAutoQualities(value: Boolean) = save { it[Keys.autoQualities] = value }
+    suspend fun setBlockIncognitoScreenshots(value: Boolean) = save { it[Keys.blockScreenshots] = value }
+    suspend fun setBlockPopups(value: Boolean) = save { it[Keys.blockPopups] = value }
+    suspend fun setBackgroundPlay(value: Boolean) = save { it[Keys.backgroundPlay] = value }
+    suspend fun setWifiOnly(value: Boolean) = save { it[Keys.wifiOnly] = value }
+    suspend fun setSortByType(value: Boolean) = save { it[Keys.sortByType] = value }
+    suspend fun setSaveFolder(value: String?) = save { if (value == null) it.remove(Keys.saveFolder) else it[Keys.saveFolder] = value }
+    suspend fun setClipboardLinks(value: Boolean) = save { it[Keys.clipboardLinks] = value }
+    suspend fun setAutoSubtitles(value: Boolean) = save { it[Keys.autoSubtitles] = value }
+    suspend fun setSubtitleLanguage(value: String) = save { it[Keys.subtitleLanguage] = value }
+    suspend fun setSubtitleSize(value: SubtitleSize) = save { it[Keys.subtitleSize] = value.name }
+    suspend fun setDoh(value: DoHConfig) = save {
+        it[Keys.dohProvider] = value.provider.name
+        it[Keys.dohCustomUrl] = value.customUrl
+        it[Keys.dohStronger] = value.stronger
+    }
+    suspend fun setNotifications(value: NotificationChoice) = save {
+        it[Keys.notifications] = value.isOn
+        it[Keys.notificationSound] = value.sound
+        it[Keys.notificationVibrate] = value.vibrate
+        it[Keys.notificationWindow] = value.window
+    }
+    suspend fun setOfferPasswords(value: Boolean) = save { it[Keys.offerPasswords] = value }
+    suspend fun setFillPasswords(value: Boolean) = save { it[Keys.fillPasswords] = value }
+    suspend fun setBatteryAsked() = save { it[Keys.batteryAsked] = true }
+    suspend fun setSearchEngine(value: SearchEngine) = save { it[Keys.searchEngine] = value.name }
+    suspend fun setLastYtDlpUpdate(value: Long) = save { it[Keys.lastYtDlpUpdate] = value }
+    suspend fun setLastFilterUpdate(value: Long) = save { it[Keys.lastFilterUpdate] = value }
+    suspend fun setCheckUpdates(value: Boolean) = save { it[Keys.checkUpdates] = value }
+    suspend fun setLastUpdateCheck(value: Long) = save { it[Keys.lastUpdateCheck] = value }
+    suspend fun setSkippedUpdate(value: Int) = save { it[Keys.skippedUpdate] = value }
+
+    suspend fun setAdBlockForHost(host: String, enabled: Boolean) = save {
+        val current = it[Keys.adBlockOffHosts] ?: emptySet()
+        it[Keys.adBlockOffHosts] = if (enabled) current - host else current + host
+    }
+
+    private suspend fun save(change: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
+        context.dataStore.edit { change(it) }
+    }
+
+    companion object {
+        const val MAX_PARTS = 16
+        const val MAX_PARALLEL = 8
+    }
+}

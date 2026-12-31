@@ -1,0 +1,120 @@
+@font-face {
+  font-family: 'Anek Bangla';
+  src: url('font/anek-bangla.woff2') format('woff2');
+  font-weight: 400 800;
+  font-display: swap;
+}
+
+:root {
+  --sky: #bfd9e8;
+  --ink: #10233a;
+  --bull: #fb7a10;
+  --ember: #a83508;
+  --paper: #f3f8fb;
+  --line: #a3c3d6;
+  color-scheme: light;
+}
+
+* { box-sizing: border-box; margin: 0; }
+html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+html[lang='bn'] .en, html[lang='en'] .bn { display: none; }
+body { background: var(--paper); color: var(--ink); font: 400 1.125rem/1.55 'Anek Bangla', 'Noto Sans Bengali', system-ui, sans-serif; }
+.wide { width: min(100% - 2.5rem, 68rem); margin-inline: auto; }
+h1, h2, h3, dt { font-weight: 800; line-height: 1.12; text-wrap: balance; }
+h1 { font-size: clamp(2.6rem, 11.5vw, 5rem); letter-spacing: -0.015em; line-height: 1.03; }
+h1 span span { display: block; }
+/* Bangla letters reach further above and below the line. */
+html[lang='bn'] h1 { line-height: 1.16; }
+h2 { font-size: clamp(1.9rem, 7vw, 2.75rem); margin-bottom: 1.75rem; }
+h3, dt { font-size: 1.35rem; margin-bottom: 0.3rem; }
+a { color: var(--ember); text-underline-offset: 0.2em; }
+button { font: inherit; color: inherit; cursor: pointer; }
+:focus-visible { outline: 3px solid var(--ember); outline-offset: 3px; border-radius: 2px; }
+
+/* The sky behind the bull */
+body::before { content: ''; position: absolute; z-index: -1; inset: 0 0 auto; height: var(--horizon, 40rem); background: var(--sky); }
+.top { display: flex; justify-content: space-between; align-items: center; padding-block: 0.75rem; }
+.name { display: flex; align-items: center; gap: 0.6rem; color: inherit; font-weight: 800; font-size: 1.3rem; text-decoration: none; }
+.language { background: none; border: 0; padding: 0.6rem 0; font-weight: 600; text-decoration: underline; text-underline-offset: 0.2em; }
+
+.hero { padding-top: 1.25rem; }
+.lead { font-size: 1.25rem; margin-top: 1rem; max-width: 34rem; }
+.run { margin-top: 1.5rem; }
+.bull { display: block; width: min(88%, 27rem); height: auto; margin: 0 auto -0.9rem; }
+
+/* The button is the ground that the bull runs on. It fills in eight parts, the way the app downloads. */
+.get { position: relative; display: block; overflow: hidden; background: var(--ink); color: #fff; border-radius: 6px; text-decoration: none; }
+.parts { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px; }
+.parts i { background: #1d3a5b; }
+.parts i::before { content: ''; display: block; height: 100%; background: var(--ember); transform: scaleX(0); transform-origin: left; }
+.say { position: relative; display: block; padding: 1.35rem 1.25rem 1.2rem; font-size: 1.6rem; font-weight: 800; line-height: 1.2; text-align: center; }
+.say small { display: block; min-height: 1.5rem; margin-top: 0.2rem; font-size: 1.05rem; font-weight: 500; }
+.get:hover .parts i { background: #27496f; }
+.get.running .parts i::before { transform: scaleX(1); transition: transform var(--time, 1.4s) cubic-bezier(0.3, 0.1, 0.4, 1); }
+.under { padding-block: 1.25rem 3.5rem; }
+.under p + p { margin-top: 0.35rem; }
+.count { font-size: 1.35rem; font-weight: 700; }
+.code { display: none; }
+
+.steps { background: var(--ink); color: #fff; padding-block: 3rem; }
+.steps a { color: #ffb36b; }
+.steps ol { padding: 0; list-style: none; counter-reset: step; display: grid; gap: 1.75rem; }
+.steps li { counter-increment: step; display: grid; grid-template-columns: 2.6rem 1fr; align-items: baseline; align-content: start; }
+.steps li::before { content: counter(step); font-size: 2.4rem; line-height: 1; font-weight: 800; color: var(--bull); }
+html[lang='bn'] .steps li::before { content: counter(step, bengali); }
+.steps li p { grid-column: 2; }
+.note { margin-top: 2rem; }
+
+.does, .news, .ask { padding-block: 3.5rem; }
+.does dl { display: grid; gap: 1.75rem; }
+.does dd { margin: 0; max-width: 38rem; }
+
+.news { border-top: 2px solid var(--line); }
+.news ul { padding-left: 1.2rem; max-width: 42rem; }
+.news li + li { margin-top: 0.6rem; }
+.news li::marker { color: var(--bull); }
+.scroll { overflow-x: auto; margin-top: 2.25rem; }
+table { width: 100%; max-width: 42rem; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+caption { text-align: left; font-weight: 700; font-size: 1.35rem; padding-bottom: 0.5rem; }
+th, td { text-align: left; padding: 0.6rem 1rem 0.6rem 0; border-bottom: 1px solid var(--line); font-weight: 400; }
+thead th { font-weight: 600; }
+.number { text-align: right; padding-right: 0; }
+
+.check { background: var(--sky); padding-block: 3.5rem; }
+.two { display: grid; gap: 1.75rem; }
+.two p + p { margin-top: 0.8rem; }
+.sum { overflow-wrap: anywhere; font-size: 1.15rem; font-weight: 600; }
+.plain, .share { background: none; border: 2px solid var(--ink); border-radius: 6px; padding: 0.55rem 1.1rem; font-weight: 700; margin-top: 0.9rem; }
+.plain:hover, .share:hover { background: var(--ink); color: #fff; }
+
+details { border-top: 1px solid var(--line); max-width: 46rem; }
+details:last-child { border-bottom: 1px solid var(--line); }
+summary { padding-block: 1rem; font-weight: 700; font-size: 1.2rem; cursor: pointer; }
+summary::marker { color: var(--bull); }
+details p { padding-bottom: 1.25rem; }
+
+footer { border-top: 2px solid var(--line); padding-block: 2rem 3rem; }
+footer .share { margin: 0 0 1.25rem; }
+footer p { display: flex; flex-wrap: wrap; gap: 0.4rem 1.5rem; }
+.told { position: fixed; left: 50%; bottom: 1.25rem; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 0.6rem 1.1rem; border-radius: 6px; width: max-content; max-width: calc(100% - 2rem); }
+.told:empty { display: none; }
+
+@media (min-width: 56rem) {
+  .hero { display: grid; grid-template-columns: 1fr 1fr; column-gap: 3rem; align-items: end; padding-top: 2.5rem; }
+  .words { align-self: center; }
+  h1 { font-size: 4.1rem; }
+  .run { margin: 0; }
+  .bull { width: 27rem; }
+  .under { grid-column: 2; }
+  .code { display: flex; align-items: center; gap: 1.1rem; grid-column: 1; grid-row: 2; align-self: start; padding-block: 2.25rem 3.5rem; margin: 0; max-width: 24rem; font-size: 1.05rem; }
+  .code[hidden] { display: none; }
+  .code div { flex: none; width: 7.5rem; background: #fff; padding: 0.5rem; line-height: 0; }
+  .steps ol { grid-template-columns: repeat(3, 1fr); gap: 2.5rem; }
+  .does dl { grid-template-columns: 1fr 1fr; gap: 2.25rem 4rem; }
+  .two { grid-template-columns: 1fr 1fr; gap: 4rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .get.running .parts i::before { transition: none; }
+}

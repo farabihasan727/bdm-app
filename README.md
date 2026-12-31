@@ -1,2 +1,57 @@
-# bdm-app
-Ad-free browser and download manager for Android
+# BULL DOWNLOAD MANAGER (BDM)
+
+<img src="public/icon.png" width="96" alt="">
+
+An ad-free browser and download manager for Android 8.0 and newer, written in Kotlin with Jetpack Compose. Free, without an account and without tracking.
+
+**[Download the APK](../../releases/latest)**: take `BDM.apk`. Use `BDM-old-32bit-phones.apk` only if it does not install.
+
+বাংলায়: এটি বিজ্ঞাপন ছাড়া ব্রাউজার ও ডাউনলোড ম্যানেজার। ওপরের লিংক থেকে `BDM.apk` নামিয়ে ইনস্টল করুন।
+
+## What it does
+
+- Downloads files in up to 16 parts and continues after a pause or a lost connection
+- Finds videos on web pages, with qualities and subtitles (yt-dlp, HLS and direct files)
+- Blocks ads, trackers and pop-ups with EasyList
+- Plays videos with gestures, zoom and background sound
+- Hides videos in a vault behind a PIN or fingerprint
+- Writes subtitles with AI on the phone, as spoken or in English
+- Encrypted DNS, tabs, incognito tabs, and an encrypted password manager
+
+Save only what is yours or what the owner allows. The app is not connected to any video site.
+
+## Your data
+
+There is no server of ours. Downloads, vault, passwords and history stay on the phone. The app talks to the websites you open, to the search engine and DNS you chose, and to GitHub, EasyList and Hugging Face for updates and AI models. "Translate to Bangla" opens the page through Google Translate, so Google sees that page.
+
+## Build it yourself
+
+You need JDK 17 and the Android SDK with platform 36.
+
+```
+bash tools/get-sherpa.sh
+./gradlew :app:assembleRelease
+```
+
+The APKs appear in `app/build/outputs/apk/release`. They are signed with your own test key, so they do not install over an official version. The official key is not in this repository.
+
+| Folder | What is in it |
+| --- | --- |
+| `app` | The Android app |
+| `app/src/main/scripts` | The scripts that run inside web pages |
+| `tools` | The build script and the GitHub workflow |
+| `public`, `api` | The download website, for Vercel |
+
+## Publishing a version
+
+Upload a new `BDM.zip`. The workflow puts its files into the repository, builds and signs both APKs, and makes a release with the text of `WHATS_NEW.md`. The website shows it within five minutes, and the app itself offers it to everyone within a day.
+
+Do not delete old releases: GitHub forgets their download numbers, and the total on the website becomes smaller.
+
+To run the site for another repository, change its name in `public/site.js`, `public/index.html` and `api/release.js`.
+
+## Licence
+
+Copyright © 2026 farabihasan727
+
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. It is distributed without any warranty. See [LICENSE](LICENSE), and [THIRD_PARTY.md](THIRD_PARTY.md) for the work of others that it contains.

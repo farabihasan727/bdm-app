@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <external-path name="downloads" path="Download/" />
+    <!-- Only the copy of this app that "Share the app" makes. Nothing else is ever put into this folder. -->
+    <cache-path name="shared_app" path="shared_app/" />
+    <!-- A new version of this app, for Android's installer. AppUpdater keeps nothing else here. -->
+    <cache-path name="app_update" path="app_update/" />
+</paths>
