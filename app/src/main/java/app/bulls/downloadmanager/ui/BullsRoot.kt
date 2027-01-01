@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.net.Uri
 import android.view.WindowManager
+import android.view.accessibility.AccessibilityManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.annotation.DrawableRes
@@ -20,7 +21,10 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -68,6 +72,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -214,6 +219,9 @@ fun BullsRoot(
         val scope = rememberCoroutineScope()
         val context = LocalContext.current
         val activity = LocalActivity.current
+        val bars = remember { HidingBars(scope, context.getSystemService(AccessibilityManager::class.java)) }
+        val needsBars = !browserInFront || drawer.targetValue == DrawerValue.Open
+        LaunchedEffect(needsBars) { bars.isInFront = !needsBars }
         var filter by rememberSaveable { mutableStateOf(TypeFilter.EVERYTHING) }
         var askExit by remember { mutableStateOf(false) }
         var showAbout by rememberSaveable { mutableStateOf(false) }
@@ -269,21 +277,26 @@ fun BullsRoot(
             // Only for closing. A swipe from the edge belongs to Android's Back gesture and to the web page.
             gesturesEnabled = drawer.isOpen,
         ) { Scaffold(
+            // The browser lays itself out behind the bottom bar, because that goes away while a page is scrolled.
             snackbarHost = { SnackbarHost(snackbar) },
             bottomBar = {
-                if (section in Section.inBottomBar) SlimBottomBar(section, activeCount, onSection)
+                if (section in Section.inBottomBar) SlimBottomBar(section, activeCount, onSection, Modifier.leavesDownwards(bars))
             },
         ) { padding ->
-            // The keyboard changes the size once, not with every step of its movement. A web page is laid out again each time.
-            Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).windowInsetsPadding(WindowInsets.imeAnimationTarget)) {
+            val direction = LocalLayoutDirection.current
+            val bottom = padding.calculateBottomPadding()
+            val around = PaddingValues(padding.calculateStartPadding(direction), padding.calculateTopPadding(), padding.calculateEndPadding(direction), 0.dp)
+            Box(Modifier.fillMaxSize().padding(around).consumeWindowInsets(padding)) {
                 AnimatedContent(
                     targetState = section,
                     modifier = Modifier.fillMaxSize(),
                     transitionSpec = { sectionChange() },
                     label = "section",
-                ) { shown -> when (shown) {
-                    Section.BROWSER -> BrowserScreen(
+                ) { shown -> if (shown == Section.BROWSER) {
+                    BrowserScreen(
                         settings,
+                        bars,
+                        bottom,
                         onDownload = ask,
                         onBatch = add,
                         onTabs = {
@@ -295,11 +308,13 @@ fun BullsRoot(
                         onSettings = { onSection(Section.SETTINGS) },
                         onDrawer = { scope.launch { drawer.open() } },
                     )
+                } else Box(Modifier.fillMaxSize().padding(bottom = bottom).windowInsetsPadding(WindowInsets.imeAnimationTarget)) { when (shown) {
+                    Section.BROWSER -> Unit
                     Section.LINK -> LinkScreen(ask)
                     Section.DOWNLOADS -> DownloadsScreen(settings, filter, { filter = it }, askPermission, ask)
                     Section.SETTINGS -> SettingsScreen(settings) { onSection(Section.BROWSER) }
                     Section.TABS -> TabSwitcher(incognitoList, { incognitoList = it }) { onSection(Section.BROWSER) }
-                } }
+                } } }
             }
         } }
         // Made when the menu opens, so it comes before the Back of the page behind it.
@@ -354,8 +369,8 @@ private fun AnimatedContentTransitionScope<Section>.sectionChange(): ContentTran
 
 /** 52 dp high, plus only the space that the phone's own navigation needs. */
 @Composable
-private fun SlimBottomBar(section: Section, activeDownloads: Int, onSection: (Section) -> Unit) {
-    Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+private fun SlimBottomBar(section: Section, activeDownloads: Int, onSection: (Section) -> Unit, modifier: Modifier) {
+    Surface(modifier, color = MaterialTheme.colorScheme.surfaceContainer) {
         Row(Modifier.fillMaxWidth().navigationBarsPadding().height(52.dp).selectableGroup()) {
             Section.inBottomBar.forEach { item ->
                 val isSelected = item == section

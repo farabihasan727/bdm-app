@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
@@ -18,6 +19,7 @@ import androidx.webkit.ScriptHandler
 import app.bulls.downloadmanager.extractor.MediaInfo
 import app.bulls.downloadmanager.extractor.SubtitleTrack
 import app.bulls.downloadmanager.reader.ReaderPage
+import kotlin.math.abs
 import kotlinx.coroutines.Job
 
 /** What the user reads instead of WebView's own error page. */
@@ -74,6 +76,9 @@ class BrowserTab(val id: Long, val incognito: Boolean, initialUrl: String, initi
     /** The reading view that lies over this page. Null when the page itself is shown. */
     var reader by mutableStateOf<ReaderPage?>(null)
     var isPreparingReader by mutableStateOf(false)
+
+    /** Goes up with every page that begins to load. */
+    var pageStarts by mutableIntStateOf(0)
 
     /** True after the user pulled the page down, until it has loaded or failed. */
     var isRefreshing by mutableStateOf(false)
@@ -156,8 +161,76 @@ class BrowserWebView(context: Context) : WebView(context) {
         super.onOverScrolled(scrollX, scrollY, clampedX, clampedY)
     }
 
-    @SuppressLint("ClickableViewAccessibility") // Taps go on to the page as before.
+    /** Set while the bars of the app may follow the scrolling of this page. */
+    var bars: PageBars? = null
+    private val scroll: ScrollTracker
+    private val margin: Float
+
+    init {
+        val dp = context.resources.displayMetrics.density
+        scroll = ScrollTracker(ViewConfiguration.get(context).scaledTouchSlop.toFloat(), HIDE_AFTER * dp, SHOW_AFTER * dp)
+        margin = MARGIN * dp
+    }
+
+    override fun onScrollChanged(left: Int, top: Int, oldLeft: Int, oldTop: Int) {
+        super.onScrollChanged(left, top, oldLeft, oldTop)
+        val bars = bars ?: return
+        when (scroll.onScroll(top, top - oldTop, SystemClock.uptimeMillis())) {
+            ScrollTracker.Wish.NOTHING -> Unit
+            ScrollTracker.Wish.SHOW -> showBars(bars)
+            ScrollTracker.Wish.HIDE -> if (bars.gained == 0 && bars.mayHide && isLong(bars)) {
+                scroll.onBarsMove(SystemClock.uptimeMillis())
+                bars.hide()
+            }
+        }
+    }
+
+    private fun isLong(bars: PageBars) =
+        ScrollTracker.isLongEnough(computeVerticalScrollRange() - computeVerticalScrollExtent(), bars.gain, bars.gained, margin)
+
+    private fun showBars(bars: PageBars) {
+        if (bars.gained == 0) return
+        scroll.onBarsMove(SystemClock.uptimeMillis())
+        bars.show()
+    }
+
+    /** Where this view was on the screen when the finger came down. */
+    private var touchOffset = 0f
+
+    /**
+     * The page moves a little while the bars come and go. A finger that rests on it would then seem to scroll, and that
+     * would move the bars again. So the whole touch is counted from the place where the page was at its beginning.
+     */
+    private fun steady(event: MotionEvent): MotionEvent {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) touchOffset = event.rawY - event.y
+        val drift = event.rawY - touchOffset - event.y
+        if (bars == null || abs(drift) < 1f) return event
+        return MotionEvent.obtain(event).apply { offsetLocation(0f, drift) }
+    }
+
+    private fun track(event: MotionEvent, bars: PageBars) {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                scroll.onDown(event.rawX, event.rawY)
+                // The page has become short, or stands at its top without having been scrolled there.
+                if (scrollY <= 0 || !isLong(bars)) showBars(bars)
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> scroll.onSecondFinger()
+            MotionEvent.ACTION_MOVE -> scroll.onMove(event.rawX, event.rawY, event.pointerCount)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> scroll.onUp(event.eventTime)
+        }
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        bars?.let { track(event, it) }
+        val steady = steady(event)
+        val isUsed = pullOrPass(steady)
+        if (steady !== event) steady.recycle()
+        return isUsed
+    }
+
+    @SuppressLint("ClickableViewAccessibility") // Taps go on to the page as before.
+    private fun pullOrPass(event: MotionEvent): Boolean {
         val listener = pullListener ?: return super.onTouchEvent(event)
         val wasPulling = pull.isPulling
         when (event.actionMasked) {
@@ -186,6 +259,13 @@ class BrowserWebView(context: Context) : WebView(context) {
 
     /** The rest of this touch is not for the page. */
     private var isTaken = false
+
+    private companion object {
+        // In dp.
+        const val HIDE_AFTER = 28
+        const val SHOW_AFTER = 20
+        const val MARGIN = 48
+    }
 }
 
 /** The tab the user closed last, kept for a moment so it can come back. */

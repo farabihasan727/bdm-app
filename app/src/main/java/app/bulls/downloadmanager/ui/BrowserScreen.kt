@@ -6,19 +6,27 @@ import android.content.Context
 import android.content.Intent
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.WebView
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imeAnimationTarget
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -45,19 +53,29 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
@@ -69,25 +87,21 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.input.pointer.pointerInput
-import app.bulls.downloadmanager.browser.PageProblem
 import app.bulls.downloadmanager.Graph
 import app.bulls.downloadmanager.R
 import app.bulls.downloadmanager.browser.BatchBuilder
 import app.bulls.downloadmanager.browser.BrowserTab
+import app.bulls.downloadmanager.browser.BrowserWebView
 import app.bulls.downloadmanager.browser.FoundMedia
 import app.bulls.downloadmanager.browser.MediaDetector
+import app.bulls.downloadmanager.browser.PageProblem
 import app.bulls.downloadmanager.browser.PageSearch
 import app.bulls.downloadmanager.browser.ProbeResult
+import app.bulls.downloadmanager.browser.TabSwipe
 import app.bulls.downloadmanager.browser.TranslateProxy
 import app.bulls.downloadmanager.data.AppSettings
 import app.bulls.downloadmanager.data.Bookmark
@@ -112,9 +126,13 @@ import kotlinx.coroutines.launch
 
 private enum class Panel { NONE, BOOKMARKS, HISTORY, MEDIA, BATCH, CLEAR }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BrowserScreen(
     settings: AppSettings,
+    bars: HidingBars,
+    /** Height of the bottom bar, with the phone's own navigation below it. */
+    bottomBar: Dp,
     onDownload: (DownloadRequest) -> Unit,
     onBatch: (List<DownloadTask>) -> Unit,
     onTabs: () -> Unit,
@@ -123,6 +141,7 @@ fun BrowserScreen(
 ) {
     val tabs = Graph.tabs
     val tab = tabs.current ?: return
+    val scope = rememberCoroutineScope()
     var panel by remember { mutableStateOf(Panel.NONE) }
 
     BackHandler(enabled = panel == Panel.NONE && (tab.url.isNotEmpty() || tab.webView != null)) { tabs.goBack() }
@@ -131,54 +150,50 @@ fun BrowserScreen(
         tabs.ensureLoaded(tab)
     }
 
-    Column(Modifier.fillMaxSize()) {
-        AddressBar(tab, settings, onPanel = { panel = it }, onTabs = onTabs, onSettings = onSettings, onDrawer = onDrawer)
-        RefreshBanner(tab)
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            val view = tab.webView
-            val reader = tab.reader
-            if (view == null && tab.url.isEmpty()) {
-                StartPage(tab)
-            } else {
-                RefreshablePage(tab) {
-                    AndroidView(
-                        factory = { FrameLayout(it) },
-                        update = { frame ->
-                            if (view != null && view.parent !== frame) {
-                                frame.removeAllViews()
-                                (view.parent as? ViewGroup)?.removeView(view)
-                                frame.addView(view)
-                            } else if (view == null) {
-                                frame.removeAllViews()
-                            }
-                            // Below an open article, a screen reader must not read the page as well.
-                            frame.importantForAccessibility =
-                                if (reader != null) View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS else View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
-                        },
-                        onRelease = { it.removeAllViews() },
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-            }
-            tab.problem?.let { PageProblemScreen(tab, it) }
-            if (reader != null) key(reader) { ReaderScreen(tab, reader, settings.reader) }
-            PageProgress(tab, Modifier.align(Alignment.TopCenter))
-            if (tab.isPreparingReader) LinearProgressIndicator(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(3.dp))
-            // The password question lies below the download buttons, so neither covers the other.
-            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
-                if (tab.url.isNotEmpty() && tab.problem == null && reader == null) {
-                    val videos = rememberBatch(tab).size
-                    Column(
-                        Modifier.align(Alignment.End).padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
-                        horizontalAlignment = Alignment.End,
-                    ) {
-                        if (videos > 1) BatchButton(videos) { panel = Panel.BATCH }
-                        MediaButton(tab, Modifier) { panel = Panel.MEDIA }
+    var isBusy by remember { mutableStateOf(false) }
+    val slide = remember { TabSlide(scope) }
+    val isPinned = isBusy || panel != Panel.NONE || tab.url.isEmpty() || tab.problem != null || tabs.fullscreenView != null ||
+        Graph.linkRefresh.waiting != null || WindowInsets.isImeVisible
+    LaunchedEffect(isPinned) { bars.isPinned = isPinned }
+    LaunchedEffect(tab) { bars.showAtOnce() }
+    LaunchedEffect(tab.pageStarts, tab.reader) { bars.show() }
+    DisposableEffect(bars) { onDispose { bars.showAtOnce() } }
+
+    BrowserFrame(
+        bars,
+        bottomBar,
+        WindowInsets.navigationBars,
+        WindowInsets.imeAnimationTarget,
+        page = {
+            Box(Modifier.fillMaxSize()) {
+                // For a moment after a swipe there are two: the one that goes, and the one that comes.
+                val leaving = slide.leaving?.takeIf { it !== tab && it in tabs.tabs }
+                listOfNotNull(leaving, tab).forEach { one ->
+                    key(one.id) {
+                        Box(Modifier.fillMaxSize().graphicsLayer { translationX = slide.pageShift(one === tabs.current) * size.width }) { OpenPage(one, settings, bars) }
                     }
                 }
-                if (!tab.incognito && reader == null) LoginPrompts(tab)
+                // The password question lies below the download buttons, so neither covers the other.
+                Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().aboveBottomBar(bars)) {
+                    if (tab.url.isNotEmpty() && tab.problem == null && tab.reader == null) {
+                        val videos = rememberBatch(tab).size
+                        Column(
+                            Modifier.align(Alignment.End).padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(16.dp),
+                            horizontalAlignment = Alignment.End,
+                        ) {
+                            if (videos > 1) BatchButton(videos) { panel = Panel.BATCH }
+                            MediaButton(tab, Modifier) { panel = Panel.MEDIA }
+                        }
+                    }
+                    if (!tab.incognito && tab.reader == null) LoginPrompts(tab)
+                }
             }
+        },
+    ) {
+        Column {
+            AddressBar(tab, settings, slide, { isBusy = it }, onPanel = { panel = it }, onTabs = onTabs, onSettings = onSettings, onDrawer = onDrawer)
+            RefreshBanner(tab)
         }
     }
 
@@ -192,6 +207,53 @@ fun BrowserScreen(
         Panel.CLEAR -> ClearDataDialog(close)
     }
     PageDialogs(tab) { onDownload(DownloadRequest(it, linkedSubtitles(tab, it))) }
+}
+
+/** Everything that one tab shows: the start page or its web page, and what lies over that. */
+@Composable
+private fun OpenPage(tab: BrowserTab, settings: AppSettings, bars: HidingBars) {
+    val view = tab.webView
+    val reader = tab.reader
+    Box(Modifier.fillMaxSize()) {
+        if (view == null && tab.url.isEmpty()) {
+            StartPage(tab)
+        } else {
+            FollowScrolling(view, bars)
+            RefreshablePage(tab) {
+                AndroidView(
+                    factory = { FrameLayout(it) },
+                    update = { frame ->
+                        if (view != null && view.parent !== frame) {
+                            frame.removeAllViews()
+                            (view.parent as? ViewGroup)?.removeView(view)
+                            frame.addView(view)
+                        } else if (view == null) {
+                            frame.removeAllViews()
+                        }
+                        // Below an open article, a screen reader must not read the page as well.
+                        frame.importantForAccessibility =
+                            if (reader != null) View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS else View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+                    },
+                    onRelease = { it.removeAllViews() },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+        tab.problem?.let { PageProblemScreen(tab, it) }
+        if (reader != null) key(reader) { ReaderScreen(tab, reader, settings.reader, bars) }
+        PageProgress(tab, Modifier.align(Alignment.TopCenter))
+        if (tab.isPreparingReader) LinearProgressIndicator(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(3.dp))
+    }
+}
+
+/** Lets the bars go and come with the scrolling of [view], as long as it is on the screen. */
+@Composable
+fun FollowScrolling(view: WebView?, bars: HidingBars) {
+    DisposableEffect(view, bars) {
+        val page = view as? BrowserWebView
+        page?.bars = bars
+        onDispose { page?.bars = null }
+    }
 }
 
 /**
@@ -240,7 +302,17 @@ private fun PageProblemScreen(tab: BrowserTab, problem: PageProblem) {
 private val BAR_BUTTON = 44.dp
 
 @Composable
-private fun AddressBar(tab: BrowserTab, settings: AppSettings, onPanel: (Panel) -> Unit, onTabs: () -> Unit, onSettings: () -> Unit, onDrawer: () -> Unit) {
+private fun AddressBar(
+    tab: BrowserTab,
+    settings: AppSettings,
+    slide: TabSlide,
+    /** True while the address is being edited or the menu is open. */
+    onBusy: (Boolean) -> Unit,
+    onPanel: (Panel) -> Unit,
+    onTabs: () -> Unit,
+    onSettings: () -> Unit,
+    onDrawer: () -> Unit,
+) {
     val tabs = Graph.tabs
     val focus = LocalFocusManager.current
     var editing by remember { mutableStateOf(false) }
@@ -248,7 +320,17 @@ private fun AddressBar(tab: BrowserTab, settings: AppSettings, onPanel: (Panel) 
     var menu by remember { mutableStateOf(false) }
     // Changes twice for each page, not with every step of the progress.
     val isLoading by remember(tab) { derivedStateOf { tab.progress in 1..99 } }
-    val shown = if (editing) text else TextFieldValue(if (tab.url.isEmpty()) "" else hostOf(tab.url).removePrefix("www."))
+    val shown = if (editing) text else TextFieldValue(nameOf(tab))
+    LaunchedEffect(editing || menu) { onBusy(editing || menu) }
+    val haptics = rememberHaptics()
+    val swipe = rememberUpdatedState(
+        SwipeTabs(
+            isEnabled = { !editing },
+            neighbour = { dx -> tabs.current?.let { TabSwipe.neighbour(tabs.tabs, it, dx) } },
+            change = { next -> tabs.current?.let { slide.change(it, next, tabs::select) } },
+            tick = haptics::tick,
+        ),
+    )
 
     Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
         SlimIconButton(R.drawable.ic_menu, "Open menu", width = BAR_BUTTON) {
@@ -257,45 +339,48 @@ private fun AddressBar(tab: BrowserTab, settings: AppSettings, onPanel: (Panel) 
             onDrawer()
         }
         SlimIconButton(R.drawable.ic_home, "Start page", width = BAR_BUTTON) { tabs.goHome() }
-        BasicTextField(
-            value = shown,
-            onValueChange = { text = it },
-            modifier = Modifier.weight(1f).height(36.dp).onFocusChanged { state ->
-                if (state.isFocused && !editing) text = TextFieldValue(tab.url, TextRange(0, tab.url.length))
-                editing = state.isFocused
-            },
-            singleLine = true,
-            textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
-            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go, autoCorrectEnabled = false),
-            keyboardActions = KeyboardActions(onGo = {
-                val input = text.text
-                focus.clearFocus()
-                if (input.isNotBlank()) tabs.load(toBrowserUrl(input, settings.searchEngine.queryUrl))
-            }),
-            decorationBox = { field ->
-                Row(
-                    Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape).padding(start = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    val quiet = MaterialTheme.colorScheme.onSurfaceVariant
-                    if (tab.incognito) AppIcon(R.drawable.ic_incognito, "Incognito tab", size = 20.dp, tint = quiet)
-                    // While a page is open, its name needs the room more.
-                    else if (editing || tab.url.isEmpty()) AppIcon(R.drawable.ic_search, null, size = 20.dp, tint = quiet)
-                    Box(Modifier.weight(1f).padding(horizontal = 8.dp), contentAlignment = Alignment.CenterStart) {
-                        if (shown.text.isEmpty()) {
-                            Text("Search or type a link", style = MaterialTheme.typography.bodyMedium, color = quiet, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Box(Modifier.weight(1f).height(36.dp).onSizeChanged { slide.width = it.width.toFloat() }.clipToBounds().swipeTabs(slide) { swipe.value }) {
+            slide.other?.let { OtherAddress(it, Modifier.graphicsLayer { translationX = slide.otherShift }) }
+            BasicTextField(
+                value = shown,
+                onValueChange = { text = it },
+                modifier = Modifier.fillMaxSize().graphicsLayer { translationX = slide.shift }.onFocusChanged { state ->
+                    if (state.isFocused && !editing) text = TextFieldValue(tab.url, TextRange(0, tab.url.length))
+                    editing = state.isFocused
+                },
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go, autoCorrectEnabled = false),
+                keyboardActions = KeyboardActions(onGo = {
+                    val input = text.text
+                    focus.clearFocus()
+                    if (input.isNotBlank()) tabs.load(toBrowserUrl(input, settings.searchEngine.queryUrl))
+                }),
+                decorationBox = { field ->
+                    Row(
+                        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape).padding(start = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+                        if (tab.incognito) AppIcon(R.drawable.ic_incognito, "Incognito tab", size = 20.dp, tint = quiet)
+                        // While a page is open, its name needs the room more.
+                        else if (editing || tab.url.isEmpty()) AppIcon(R.drawable.ic_search, null, size = 20.dp, tint = quiet)
+                        Box(Modifier.weight(1f).padding(horizontal = 8.dp), contentAlignment = Alignment.CenterStart) {
+                            if (shown.text.isEmpty()) {
+                                Text("Search or type a link", style = MaterialTheme.typography.bodyMedium, color = quiet, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            field()
                         }
-                        field()
+                        if (editing) SlimIconButton(R.drawable.ic_close, "Clear") { text = TextFieldValue("") }
+                        else if (tab.url.isNotEmpty()) {
+                            if (isLoading) SlimIconButton(R.drawable.ic_close, "Stop loading") { tabs.stopLoading(tab) }
+                            else SlimIconButton(R.drawable.ic_refresh, "Reload") { tabs.reload(tab) }
+                        }
                     }
-                    if (editing) SlimIconButton(R.drawable.ic_close, "Clear") { text = TextFieldValue("") }
-                    else if (tab.url.isNotEmpty()) {
-                        if (isLoading) SlimIconButton(R.drawable.ic_close, "Stop loading") { tabs.stopLoading(tab) }
-                        else SlimIconButton(R.drawable.ic_refresh, "Reload") { tabs.reload(tab) }
-                    }
-                }
-            },
-        )
+                },
+            )
+        }
         Box(
             Modifier.size(BAR_BUTTON, 48.dp).clip(CircleShape).clickable(onClickLabel = "Show tabs", role = Role.Button) { onTabs() },
             contentAlignment = Alignment.Center,
@@ -306,6 +391,30 @@ private fun AddressBar(tab: BrowserTab, settings: AppSettings, onPanel: (Panel) 
             SlimIconButton(R.drawable.ic_more, "Menu", width = BAR_BUTTON) { menu = true }
             DropdownMenu(menu, { menu = false }) { BrowserMenu(tab, settings, onPanel, onSettings) { menu = false } }
         }
+    }
+}
+
+/** What the address bar says while nobody edits it. */
+private fun nameOf(tab: BrowserTab): String = if (tab.url.isEmpty()) "" else hostOf(tab.url).removePrefix("www.")
+
+/** The address of the neighbouring tab while it slides in or out. It looks like the real field, but cannot be used. */
+@Composable
+private fun OtherAddress(tab: BrowserTab, modifier: Modifier) {
+    val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
+        modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape).padding(start = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (tab.incognito) AppIcon(R.drawable.ic_incognito, null, size = 20.dp, tint = quiet)
+        else if (tab.url.isEmpty()) AppIcon(R.drawable.ic_search, null, size = 20.dp, tint = quiet)
+        Text(
+            nameOf(tab).ifEmpty { "Search or type a link" },
+            Modifier.padding(horizontal = 8.dp),
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (tab.url.isEmpty()) quiet else MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

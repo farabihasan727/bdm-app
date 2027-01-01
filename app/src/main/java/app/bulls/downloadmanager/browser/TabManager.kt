@@ -848,7 +848,7 @@ class TabManager(
 
     /** A second, quiet WebView that only shows the text of an article. An incognito tab keeps to its own session. */
     private fun newReaderView(tab: BrowserTab): WebView {
-        val view = WebView(MutableContextWrapper(activityContext ?: appContext))
+        val view = BrowserWebView(MutableContextWrapper(activityContext ?: appContext))
         if (tab.incognito) incognito?.attach(view)
         resumeTimers(view)
         view.layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -1107,6 +1107,7 @@ class TabManager(
             // For a page that failed, some WebViews call this only after the error.
             if (url != tab.problemUrl || SystemClock.elapsedRealtime() - tab.problemAt > 1_000) tab.problem = null
             changePage(view, url)
+            tab.pageStarts++
             logins?.onPageStarted(tab.id)
             tab.blockedAds = 0
             runYouTubeScriptLate(view, url)

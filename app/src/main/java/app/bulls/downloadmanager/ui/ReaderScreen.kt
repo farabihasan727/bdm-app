@@ -73,7 +73,7 @@ import kotlinx.coroutines.launch
 
 /** Lies over the page and covers it completely. The page stays open below, so leaving this needs no loading. */
 @Composable
-fun ReaderScreen(tab: BrowserTab, reader: ReaderPage, saved: ReaderLook) {
+fun ReaderScreen(tab: BrowserTab, reader: ReaderPage, saved: ReaderLook, bars: HidingBars) {
     val mode = Graph.tabs.readerMode
     val voice = Graph.tabs.readAloud
     // Changes at once. The phone's storage follows.
@@ -91,6 +91,7 @@ fun ReaderScreen(tab: BrowserTab, reader: ReaderPage, saved: ReaderLook) {
 
     Box(Modifier.fillMaxSize().background(Color(theme.paper))) {
         val view = reader.view
+        FollowScrolling(view, bars)
         AndroidView(
             factory = { FrameLayout(it) },
             update = { frame ->
@@ -107,7 +108,7 @@ fun ReaderScreen(tab: BrowserTab, reader: ReaderPage, saved: ReaderLook) {
         )
         AnimatedVisibility(
             visible = reader.showTools || showLook,
-            modifier = Modifier.align(Alignment.BottomCenter),
+            modifier = Modifier.align(Alignment.BottomCenter).aboveBottomBar(bars),
             enter = fadeIn(tween(Motion.SHORT)) + slideInVertically(tween(Motion.MEDIUM, easing = Motion.arrive)) { it / 2 },
             exit = fadeOut(tween(Motion.LEAVE)) + slideOutVertically(tween(Motion.SHORT)) { it / 2 },
         ) {
