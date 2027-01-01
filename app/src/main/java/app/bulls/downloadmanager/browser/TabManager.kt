@@ -1,6 +1,8 @@
 package app.bulls.downloadmanager.browser
 
 import android.webkit.ConsoleMessage
+import app.bulls.downloadmanager.extension.PageProgram
+import app.bulls.downloadmanager.extension.StoreLink
 import app.bulls.downloadmanager.extension.UserScriptStore
 import android.content.ActivityNotFoundException
 import android.content.ComponentCallbacks2
@@ -431,6 +433,14 @@ class TabManager(
         if (isNetworkReady() || tab.webView != null) webViewFor(tab).open(url)
     }
 
+    private fun fitToStore(tab: BrowserTab) {
+        val wants = StoreLink.wantsComputer(tab.url)
+        if (if (wants) tab.desktopMode else !tab.isDesktopForStore) return
+        tab.desktopMode = wants
+        tab.isDesktopForStore = wants
+        tab.webView?.let { applyAgent(it, tab) }
+    }
+
     fun goHome() {
         val tab = current ?: return
         readerMode.close(tab)
@@ -499,6 +509,7 @@ class TabManager(
 
     fun setDesktopMode(tab: BrowserTab, enabled: Boolean) {
         readerMode.close(tab)
+        tab.isDesktopForStore = false
         tab.desktopMode = enabled
         // The small version of a site has its own address, which would show it to a computer as well.
         val computerUrl = if (enabled) computerAddress(tab.url) else null
@@ -567,6 +578,7 @@ class TabManager(
         }
         if (BrowsingData.HISTORY in chosen) {
             dao.clearHistory()
+            dao.clearSearches()
             positions.clearWebsites()
         }
         withContext(Dispatchers.Main) { message = "Browsing data cleared" }
@@ -644,7 +656,7 @@ class TabManager(
     private fun identityOf(tab: BrowserTab) = PageIdentity(userAgentOf(tab)) { cookiesFor(it, tab.incognito) }
 
     /** Reads all qualities from the page link, when the user asks for it. */
-    fun searchPage(tab: BrowserTab) = finder.searchPage(tab, identityOf(tab), automatic = false)
+    fun searchPage(tab: BrowserTab) = finder.searchPage(tab, identityOf(tab))
 
     fun linkTasks(tab: BrowserTab, info: MediaInfo) =
         LinkTaskBuilder(info, finder.linkCookies(info.pageUrl, identityOf(tab)), userAgentOf(tab), tab.incognito)
@@ -914,6 +926,7 @@ class TabManager(
 
     /** With the data saver, sites are asked for their smaller pages. */
     private fun WebView.open(url: String) {
+        tabs.firstOrNull { it.webView === this }?.let(::fitToStore)
         if (saving?.now?.data != null) loadUrl(url, mapOf("Save-Data" to "on")) else loadUrl(url)
     }
 
@@ -979,7 +992,8 @@ class TabManager(
         }
         view.webChromeClient = ChromeClient(tab)
         view.setDownloadListener { url, agent, disposition, mime, length ->
-            if (url.startsWith("http")) {
+            val addOn = if (url.substringBefore('?').endsWith(".xpi")) StoreLink.of(tab.url) else null
+            if (addOn != null) scriptOffer = addOn.page else if (url.startsWith("http")) {
                 val name = FileNames.withExtension(FileNames.fromContentDisposition(disposition) ?: FileNames.fromUrl(url), mime)
                 pageDownload = PageDownload(url, name, length, agent)
             } else {
@@ -1128,10 +1142,16 @@ class TabManager(
     private fun addExtensions(view: WebView, tab: BrowserTab) {
         if (!startsWithPage) return
         tab.extensionScripts.forEach { it.remove() }
-        tab.extensionScripts = programsFor(tab).map { WebViewCompat.addDocumentStartJavaScript(view, it, setOf("*")) }
+        tab.extensionScripts = programsFor(tab).map { program ->
+            try {
+                WebViewCompat.addDocumentStartJavaScript(view, program.code, program.origins)
+            } catch (_: IllegalArgumentException) {
+                WebViewCompat.addDocumentStartJavaScript(view, program.code, setOf("*")) // One of the names is too unusual for Chrome.
+            }
+        }
     }
 
-    private fun programsFor(tab: BrowserTab): List<String> = if (tab.incognito) emptyList() else extensions?.programs(sites.of(false).compatible).orEmpty()
+    private fun programsFor(tab: BrowserTab): List<PageProgram> = if (tab.incognito) emptyList() else extensions?.programs(sites.of(false).compatible).orEmpty()
 
     fun startFind(tab: BrowserTab) {
         endEdit(tab)
@@ -1175,6 +1195,11 @@ class TabManager(
         if (before.blocksAds(host) != after.blocksAds(host) || before.isCompatible(host) != after.isCompatible(host)) reload(tab)
         else if (after.freesCopy(host)) runCopyScript(view, tab)
         else view.evaluateJavascript(SiteScript.STOP_COPY, null)
+    }
+
+    /** Makes room below for the bar that floats over the page. [part] is how much of the height it covers. */
+    fun lift(tab: BrowserTab, part: Float) {
+        tab.webView?.evaluateJavascript(scripts.text("lift.js") + ";window.__bullsLift&&window.__bullsLift($part)", null)
     }
 
     /** The text of the page can be changed like in a letter. Only on this phone, and only until the page loads again. */
@@ -1422,7 +1447,7 @@ class TabManager(
             if (!startsWithPage) {
                 view.evaluateJavascript(scripts.text(PageScript.FILE), null)
                 if (tab.desktopMode) view.evaluateJavascript(DesktopSite.WIDE_PAGE, null)
-                programsFor(tab).forEach { view.evaluateJavascript(it, null) }
+                programsFor(tab).filter { it.script.isFor(url) }.forEach { view.evaluateJavascript(it.code, null) }
             }
             runYouTubeScriptLate(view, tab, url)
             tab.title = if (tab.problem == null) view.title.orEmpty() else hostOf(url)
@@ -1513,6 +1538,8 @@ class TabManager(
 
         override fun onReceivedTitle(view: WebView, title: String?) {
             tab.title = title.orEmpty()
+            val url = view.url ?: return
+            if (!tab.incognito && tab.problem == null && !title.isNullOrBlank() && title != url && url.startsWith("http")) scope.launch { dao.nameHistory(url, title) }
         }
 
         override fun onReceivedIcon(view: WebView, icon: Bitmap?) {

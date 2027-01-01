@@ -33,6 +33,7 @@ enum class SearchEngine(val label: String, val queryUrl: String) {
     GOOGLE("Google", "https://www.google.com/search?q="),
     DUCKDUCKGO("DuckDuckGo", "https://duckduckgo.com/?q="),
     BING("Bing", "https://www.bing.com/search?q="),
+    BAIDU("Baidu", "https://www.baidu.com/s?wd="),
 }
 
 /** Letters of the subtitles in the app's own player, in sp. */
@@ -105,6 +106,8 @@ data class AppSettings(
     val lastFilterUpdate: Long = 0,
     /** Looks for a new version of the app once a day. */
     val checkUpdates: Boolean = true,
+    /** The ad filters and yt-dlp, not the app itself. */
+    val autoUpdate: Boolean = true,
     val lastUpdateCheck: Long = 0,
     /** The new version that the user has been told about. The app does not bring it up again by itself. */
     val toldUpdate: Int = 0,
@@ -185,6 +188,7 @@ class SettingsStore(private val context: Context) {
         val lastYtDlpUpdate = longPreferencesKey("last_ytdlp_update")
         val lastFilterUpdate = longPreferencesKey("last_filter_update")
         val checkUpdates = booleanPreferencesKey("check_updates")
+        val autoUpdate = booleanPreferencesKey("auto_update")
         val lastUpdateCheck = longPreferencesKey("last_update_check")
         // The name is from the time when only "Later" was remembered. It means the same, so nobody is asked again.
         val toldUpdate = intPreferencesKey("skipped_update")
@@ -279,6 +283,7 @@ class SettingsStore(private val context: Context) {
         lastYtDlpUpdate = this[Keys.lastYtDlpUpdate] ?: 0L,
         lastFilterUpdate = this[Keys.lastFilterUpdate] ?: 0L,
         checkUpdates = this[Keys.checkUpdates] ?: true,
+        autoUpdate = this[Keys.autoUpdate] ?: true,
         lastUpdateCheck = this[Keys.lastUpdateCheck] ?: 0L,
         toldUpdate = this[Keys.toldUpdate] ?: 0,
     )
@@ -363,6 +368,7 @@ class SettingsStore(private val context: Context) {
     suspend fun setSearchEngine(value: SearchEngine) = save { it[Keys.searchEngine] = value.name }
     suspend fun setLastYtDlpUpdate(value: Long) = save { it[Keys.lastYtDlpUpdate] = value }
     suspend fun setLastFilterUpdate(value: Long) = save { it[Keys.lastFilterUpdate] = value }
+    suspend fun setAutoUpdate(value: Boolean) = save { it[Keys.autoUpdate] = value }
     suspend fun setCheckUpdates(value: Boolean) = save { it[Keys.checkUpdates] = value }
     suspend fun setLastUpdateCheck(value: Long) = save { it[Keys.lastUpdateCheck] = value }
     suspend fun setToldUpdate(value: Int) = save { it[Keys.toldUpdate] = value }

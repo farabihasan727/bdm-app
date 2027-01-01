@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import app.bulls.downloadmanager.data.SettingsStore
 import java.io.File
 import java.io.IOException
+import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,6 +25,9 @@ import org.json.JSONObject
 /** A script on this phone. [helpers] are the other scripts it needs, already loaded. */
 @Immutable
 class Extension(val id: String, val script: UserScript, val helpers: String, val isReady: Boolean, val isOn: Boolean)
+
+/** A program for the pages of [origins]. */
+class PageProgram(val script: UserScript, val code: String, val origins: Set<String>)
 
 /** Keeps the user scripts. Each is a file, and the settings know which of them are on. */
 class UserScriptStore(private val folder: File, private val http: OkHttpClient, private val settings: SettingsStore, private val packed: (String) -> String, private val scope: CoroutineScope) {
@@ -59,14 +63,16 @@ class UserScriptStore(private val folder: File, private val http: OkHttpClient, 
 
     /** Loads a script, so the user can see what it is before it is installed. */
     suspend fun look(address: String): UserScript = withContext(Dispatchers.IO) {
-        UserScript.read(load(address)) ?: throw IOException("This file is not a user script.")
+        val link = StoreLink.of(address)
+        if (link != null) AddOn.toScript(AddOnPackage.open(loadFrom(link), link.signer), link.page, Locale.getDefault().toLanguageTag())
+        else UserScript.read(load(address, MOST).decodeToString()) ?: throw IOException("This file is not a user script.")
     }
 
     /** [id] is that of the script it replaces. Without one, a script with the same name is replaced. */
     suspend fun install(script: UserScript, id: String? = null) {
-        val target = id ?: saved.value.orEmpty().firstOrNull { !it.isReady && it.script.name == script.name }?.id ?: System.currentTimeMillis().toString(36)
+        val target = id ?: saved.value.orEmpty().firstOrNull { !it.isReady && it.script.source == script.source && (script.isAddOn || it.script.name == script.name) }?.id ?: System.currentTimeMillis().toString(36)
         withContext(Dispatchers.IO) {
-            val helpers = script.needs.joinToString("\n;\n") { load(it) }
+            val helpers = script.needs.joinToString("\n;\n") { load(it, MOST).decodeToString() }
             folder.mkdirs()
             File(folder, target + CODE).writeText(script.code)
             File(folder, target + HELPERS).writeText(helpers)
@@ -96,21 +102,29 @@ class UserScriptStore(private val folder: File, private val http: OkHttpClient, 
     }
 
     /** What a page gets: one program for each script, so a mistake in one does not stop the others. */
-    fun programs(skippedHosts: Set<String>): List<String> = current.value.orEmpty().filter { it.isOn }.map { extension ->
+    fun programs(skippedHosts: Set<String>): List<PageProgram> = current.value.orEmpty().filter { it.isOn }.map { extension ->
         val script = extension.script
         val about = JSONObject()
             .put("id", extension.id).put("name", script.name).put("version", script.version).put("at", script.runAt.name).put("frames", script.inFrames)
             .put("on", JSONArray(script.runsOn)).put("not", JSONArray(script.notOn)).put("skip", JSONArray(skippedHosts)).toString()
-        packed("gm.js").trim() + "(Object.assign($about,{run:function($HANDED){\n" + extension.helpers + "\n" + script.code + "\n}}));"
+        val helpers = if (script.isAddOn) packed("addon.js") else extension.helpers
+        PageProgram(script, packed("gm.js").trim() + "(Object.assign($about,{run:function($HANDED){\n" + helpers + "\n" + script.code + "\n}}));", if (script.isAddOn) UserScript.originsOf(script.places) else setOf("*"))
     }
 
-    private fun load(address: String): String {
+    private fun loadFrom(link: StoreLink): ByteArray = try {
+        load(link.packageAddress, MOST_PACKAGE)
+    } catch (e: IOException) {
+        // Most add-ons are in more than one store.
+        throw IOException("The ${link.store.label} store did not send this add-on. ${e.message.orEmpty()} Try again later, or look for it in another store.", e)
+    }
+
+    private fun load(address: String, most: Long): ByteArray {
         val url = address.toHttpUrlOrNull() ?: throw IOException("This is not a web address.")
         return http.newCall(Request.Builder().url(url).build()).execute().use { response ->
             if (!response.isSuccessful) throw IOException("The server answered with error ${response.code}.")
             val source = response.body.source()
-            if (source.request(MOST + 1)) throw IOException("This script is too big.")
-            source.readUtf8()
+            if (source.request(most + 1)) throw IOException("This is too big for a phone.")
+            source.readByteArray()
         }
     }
 
@@ -118,6 +132,7 @@ class UserScriptStore(private val folder: File, private val http: OkHttpClient, 
         private const val CODE = ".user.js"
         private const val HELPERS = ".helpers.js"
         private const val MOST = 3_000_000L
+        private const val MOST_PACKAGE = 20_000_000L
 
         /** In the order in which gm.js hands them over. */
         private const val HANDED = "GM_info,GM,GM_addStyle,GM_getValue,GM_setValue,GM_deleteValue,GM_listValues,GM_openInTab,GM_setClipboard,GM_log,GM_xmlhttpRequest,GM_registerMenuCommand,GM_notification,unsafeWindow"

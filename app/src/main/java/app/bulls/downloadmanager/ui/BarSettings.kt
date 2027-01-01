@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -24,6 +25,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -125,35 +127,38 @@ fun BarPreview(controls: Controls, modifier: Modifier) {
             showAtOnce(BarReflection.soften(Bitmap.createScaledBitmap(painted, width, (width * painted.height / painted.width).coerceAtLeast(4), true), glass.blur))
         }
     }
-    val page = @Composable { Image(painted.asImageBitmap(), null, Modifier.fillMaxWidth().height(64.dp), contentScale = ContentScale.FillBounds) }
     Column(modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).border(1.dp, scheme.outline, MaterialTheme.shapes.medium).clearAndSetSemantics {}) {
-        if (controls.addressAtBottom) page()
-        DockTheme(isIncognito = false) {
-            val style = LocalGlass.current ?: return@DockTheme
-            val size = glass.size / 100f
-            val back = Modifier.barBack(style, if (controls.addressAtBottom) reflection else null, controls.addressAtBottom)
-            val address = @Composable { place: Modifier ->
-                Row(place.addressField().padding(horizontal = 12.dp), Arrangement.Center, Alignment.CenterVertically) {
-                    Text("example.com", style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Box(Modifier.fillMaxWidth().height(if (controls.isCompact) 92.dp else 138.dp)) {
+            val atBottom = controls.addressAtBottom
+            Image(painted.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            DockTheme(isIncognito = false) { CompositionLocalProvider(LocalBehindBar provides reflection.takeIf { atBottom }) {
+                val style = LocalGlass.current ?: return@CompositionLocalProvider
+                val size = glass.size / 100f
+                val place = Modifier.align(if (atBottom) Alignment.BottomCenter else Alignment.TopCenter).fillMaxWidth()
+                val back = if (atBottom) place.padding(8.dp) else place.barBack(style, null, false).padding(8.dp)
+                val tray = if (atBottom) Modifier.floatingPane(barShape()) else Modifier.glassPane(barShape(), style, MaterialTheme.colorScheme.surfaceContainerHigh)
+                val address = @Composable { room: Modifier, isAlone: Boolean ->
+                    Row(room.addressField(isAlone).padding(horizontal = 12.dp), Arrangement.Center, Alignment.CenterVertically) {
+                        Text("example.com", style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
-            }
-            val button = @Composable { item: BarItem ->
-                when (item) {
-                    BarItem.TABS -> TabCount(3)
-                    BarItem.NEW_TAB -> if (controls.isCompact) AppIcon(item.icon, null, size = 22.dp) else NewTabOrb(size, null)
-                    else -> AppIcon(item.icon, null, size = 22.dp)
+                val button = @Composable { item: BarItem ->
+                    when (item) {
+                        BarItem.TABS -> TabCount(3)
+                        BarItem.NEW_TAB -> if (controls.isCompact) AppIcon(item.icon, null, size = 22.dp) else NewTabOrb(size, null)
+                        else -> AppIcon(item.icon, null, size = 22.dp)
+                    }
                 }
-            }
-            if (controls.isCompact) Row(back.fillMaxWidth().height(52.dp * size).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                controls.compactRow.forEach { if (it == BarItem.ADDRESS) address(Modifier.weight(1f).height(38.dp * size)) else Box(Modifier.width(38.dp), contentAlignment = Alignment.Center) { button(it) } }
-            } else Column(back.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                address(Modifier.fillMaxWidth().height(36.dp * size))
-                Row(Modifier.fillMaxWidth().height(42.dp * size).glassPane(barShape(), style, MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    controls.buttons.forEach { Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { button(it) } }
+                if (controls.isCompact) Row(back.then(if (atBottom) tray else Modifier).height(50.dp * size).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    controls.compactRow.forEach { if (it == BarItem.ADDRESS) address(Modifier.weight(1f).height(38.dp * size), false) else Box(Modifier.width(38.dp), contentAlignment = Alignment.Center) { button(it) } }
+                } else Column(back, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    address(Modifier.fillMaxWidth().height(36.dp * size), atBottom)
+                    Row(Modifier.fillMaxWidth().height(42.dp * size).then(tray).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        controls.buttons.forEach { Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { button(it) } }
+                    }
                 }
-            }
+            } }
         }
-        if (!controls.addressAtBottom) page()
     }
 }
 

@@ -12,17 +12,23 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import app.bulls.downloadmanager.data.Glass
@@ -38,6 +44,9 @@ class GlassStyle(val glass: Glass, val base: Color) {
 }
 
 val LocalGlass = staticCompositionLocalOf<GlassStyle?> { null }
+
+/** The page that shows through the floating bar. Null where nothing floats. */
+val LocalBehindBar = staticCompositionLocalOf<BarReflection?> { null }
 
 /** All corners in the bar. */
 @Composable
@@ -91,7 +100,7 @@ fun barColors(isIncognito: Boolean): ColorScheme {
 }
 
 /** The colours that count around the bar. What is not part of it uses them through [OutsideBar]. */
-private val LocalAround = staticCompositionLocalOf<ColorScheme?> { null }
+internal val LocalAround = staticCompositionLocalOf<ColorScheme?> { null }
 
 /** Something inside a [DockTheme] that is no glass, such as the page. */
 @Composable
@@ -117,7 +126,7 @@ fun DockTheme(isIncognito: Boolean, content: @Composable () -> Unit) {
  * A piece of glass. Its upper half catches the light, and the light ends in a clear line in the middle, as on a polished
  * stone. Without any shine it is one plain colour.
  */
-fun Modifier.glassPane(shape: Shape, style: GlassStyle, color: Color): Modifier = drawWithCache {
+fun Modifier.glassPane(shape: Shape, style: GlassStyle, color: Color, /** Over a picture of the page, which may be dark below dark letters. */ isOver: Boolean = false): Modifier = drawWithCache {
     val shine = style.shine
     val isLight = needsDarkSymbols(color)
     val pane = Brush.verticalGradient(
@@ -133,9 +142,37 @@ fun Modifier.glassPane(shape: Shape, style: GlassStyle, color: Color): Modifier 
     val outline = shape.createOutline(size, layoutDirection, this)
     val line = Stroke(1.dp.toPx())
     onDrawBehind {
-        drawOutline(outline, pane, alpha = 1f - 0.45f * style.clear)
+        drawOutline(outline, pane, alpha = 1f - (if (isOver) 0.3f else 0.45f) * style.clear)
         drawOutline(outline, rim, style = line)
     }
+}
+
+/**
+ * A piece of the bar that floats over the page. The page shows through it, softly, and never so clearly that the buttons
+ * would be hard to read. A little shade lifts it off a page of the same colour.
+ */
+@Composable
+fun Modifier.floatingPane(shape: Shape): Modifier {
+    val style = LocalGlass.current ?: return this
+    val behind = LocalBehindBar.current
+    val color = MaterialTheme.colorScheme.surfaceContainerHigh
+    return dropShadow(shape, Shadow(10.dp, Color.Black, offset = DpOffset(0.dp, 2.dp), alpha = if (style.isLight) 0.22f else 0.5f))
+        .drawWithCache {
+            val outline = Path().apply { addOutline(shape.createOutline(size, layoutDirection, this@drawWithCache)) }
+            val whole = IntSize(size.width.roundToInt().coerceAtLeast(1), size.height.roundToInt().coerceAtLeast(1))
+            onDrawBehind {
+                drawPath(outline, style.base)
+                if (behind != null && style.clear > 0f) clipPath(outline) {
+                    // Upside down, as in water.
+                    scale(1f, -1f) {
+                        val part = behind.part
+                        behind.before?.let { if (part < 1f) drawImage(it, dstSize = whole, filterQuality = FilterQuality.High) }
+                        behind.now?.let { drawImage(it, dstSize = whole, alpha = part, filterQuality = FilterQuality.High) }
+                    }
+                }
+            }
+        }
+        .glassPane(shape, style, color, isOver = true)
 }
 
 /** What lies behind the pieces of glass: the colour of the bar, and in it the soft reflection of the page above. */
@@ -164,7 +201,8 @@ fun Modifier.barBack(style: GlassStyle, reflection: BarReflection?, isAtBottom: 
 
 /** For search fields and the address. In the bar they are glass. */
 @Composable
-fun Modifier.addressField(): Modifier {
+fun Modifier.addressField(/** Alone over the page, without a tray around it. */ isFloating: Boolean = false): Modifier {
     val style = LocalGlass.current ?: return background(MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.pill)
+    if (isFloating) return floatingPane(barShape())
     return glassPane(barShape(), style, MaterialTheme.colorScheme.surfaceContainerHigh)
 }

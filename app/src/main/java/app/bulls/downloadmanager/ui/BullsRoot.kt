@@ -61,6 +61,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -76,10 +78,10 @@ import app.bulls.downloadmanager.download.TypeFilter
 import app.bulls.downloadmanager.extractor.DownloadRequest
 import app.bulls.downloadmanager.util.AppSharing
 import app.bulls.downloadmanager.util.hostOf
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** The screens of the app. The browser is the first one and opens all others. */
 enum class Section(val label: String, @DrawableRes val icon: Int) {
@@ -265,17 +267,16 @@ fun BullsRoot(
         val miniHeight = if (showsMini) miniPlayerHeight() else 0.dp
         val closeDrawer: () -> Unit = { scope.launch { drawer.close() } }
         val controls = Graph.controlsEditor.current(settings.controls)
-        // The page of the settings to open at once, and something the browser shall do. Both come from the side menu.
-        var settingsPlace by rememberSaveable { mutableStateOf<SettingsPlace?>(null) }
+        // Something the browser shall do. It comes from the side menu.
         var wish by remember { mutableStateOf<GestureAction?>(null) }
         val barColor = barColors(incognito).surfaceContainer
         val pageColor = MaterialTheme.colorScheme.background
         val barInFront = section == Section.BROWSER && browserInFront && !showAbout
-        LaunchedEffect(pageColor, barColor, barInFront, controls.addressAtBottom) {
+        LaunchedEffect(pageColor, barColor, barInFront, controls.addressAtBottom, tabs.current?.paper, tabs.current?.url?.isEmpty()) {
             // The symbols of the phone stand on the bar, which can be dark while the rest of the app is light.
             val window = activity?.window ?: return@LaunchedEffect
             WindowCompat.getInsetsController(window, window.decorView).apply {
-                isAppearanceLightNavigationBars = needsDarkSymbols(if (barInFront && controls.addressAtBottom) barColor else pageColor)
+                isAppearanceLightNavigationBars = needsDarkSymbols(if (barInFront && controls.addressAtBottom && tabs.current?.url?.isEmpty() == false) tabs.current?.paper?.takeIf { it != 0 }?.let(::Color) ?: pageColor else pageColor)
                 isAppearanceLightStatusBars = needsDarkSymbols(if (barInFront && !controls.addressAtBottom) barColor else pageColor)
             }
         }
@@ -289,12 +290,7 @@ fun BullsRoot(
                 wish = it
                 onSection(Section.BROWSER)
             }
-            val inSettings: (SettingsPlace?) -> Unit = {
-                settingsPlace = it
-                onSection(Section.SETTINGS)
-            }
             when (place) {
-                MenuPlace.NEW_TAB -> inBrowser(GestureAction.NEW_TAB)
                 MenuPlace.INCOGNITO -> inBrowser(GestureAction.INCOGNITO)
                 MenuPlace.BOOKMARKS -> inBrowser(GestureAction.BOOKMARKS)
                 MenuPlace.HISTORY -> inBrowser(GestureAction.HISTORY)
@@ -302,10 +298,7 @@ fun BullsRoot(
                 MenuPlace.DOWNLOADS -> onSection(Section.DOWNLOADS)
                 MenuPlace.PASSWORDS -> Graph.passwordLock.open()
                 MenuPlace.VAULT -> Graph.vaultLock.open()
-                MenuPlace.APPEARANCE -> inSettings(SettingsPlace.APPEARANCE)
-                MenuPlace.GESTURES -> inSettings(SettingsPlace.GESTURES)
-                MenuPlace.EXTENSIONS -> inSettings(SettingsPlace.EXTENSIONS)
-                MenuPlace.SETTINGS -> inSettings(null)
+                MenuPlace.SETTINGS -> onSection(Section.SETTINGS)
                 MenuPlace.UPDATE -> openUpdate()
                 MenuPlace.EXIT -> if (activeCount > 0) askExit = true else leaveApp(activity)
             }
@@ -321,7 +314,7 @@ fun BullsRoot(
         ) { Scaffold(
             snackbarHost = {
                 // Above the address bar, which stays usable below a message.
-                SnackbarHost(snackbar, if (section == Section.BROWSER && controls.addressAtBottom) Modifier.padding(bottom = barHeight(controls) * (1f - bars.hidden)) else Modifier)
+                SnackbarHost(snackbar, (if (section == Section.BROWSER && controls.addressAtBottom) Modifier.padding(bottom = barHeight(controls) * (1f - bars.hidden)) else Modifier).onSizeChanged { bars.message = it.height })
             },
             bottomBar = {
                 val hasMini = showsMini && section.hasPlayer
@@ -329,7 +322,7 @@ fun BullsRoot(
                     Column {
                         if (hasMini) MiniPlayer(Modifier)
                         // Behind the phone's own navigation it is one piece with what stands above it.
-                        val strip = if (hasMini) MaterialTheme.colorScheme.surfaceContainerHigh else if (section == Section.BROWSER && controls.addressAtBottom) barColor else pageColor
+                        val strip = if (hasMini) MaterialTheme.colorScheme.surfaceContainerHigh else if (section == Section.BROWSER && controls.addressAtBottom && !hasNavigationButtons()) Color.Transparent else pageColor
                         Spacer(Modifier.fillMaxWidth().background(strip).windowInsetsBottomHeight(WindowInsets.navigationBars))
                     }
                 }
@@ -362,7 +355,6 @@ fun BullsRoot(
                             incognitoList = tabs.current?.incognito == true
                             onSection(Section.TABS)
                         },
-                        onSettings = { openPlace(MenuPlace.SETTINGS) },
                         onDownloads = { onSection(Section.DOWNLOADS) },
                         onDrawer = { scope.launch { drawer.open() } },
                         asked = wish,
@@ -372,7 +364,7 @@ fun BullsRoot(
                     Section.BROWSER -> Unit
                     Section.LINK -> LinkScreen({ onSection(Section.DOWNLOADS) }, ask)
                     Section.DOWNLOADS -> DownloadsScreen(settings, filter, { filter = it }, askPermission, onBack = { onSection(Section.BROWSER) }, onLink = { onSection(Section.LINK) }, onDownload = ask)
-                    Section.SETTINGS -> SettingsScreen(settings, settingsPlace, { showAbout = true }, openUpdate, shareIt, { address ->
+                    Section.SETTINGS -> SettingsScreen(settings, { showAbout = true }, openUpdate, shareIt, { address ->
                         onSection(Section.BROWSER)
                         tabs.newTab(address)
                     }) { onSection(Section.BROWSER) }

@@ -51,7 +51,7 @@ enum class PageProblem(val title: String, val advice: String) {
 
 /** What "Clear browsing data" can delete. */
 enum class BrowsingData(val label: String, val detail: String) {
-    HISTORY("Browsing history", "Visited pages, and where you stopped in online videos"),
+    HISTORY("Browsing history", "Visited pages, your searches, and where you stopped in online videos"),
     CACHE("Cache and temporary files", "Pages may load a little slower the first time"),
     COOKIES("Cookies and site data", "Signs you out of websites"),
     FORMS("Form data", "Text you typed into pages. The password manager keeps its passwords"),
@@ -72,6 +72,9 @@ class BrowserTab(val id: Long, val incognito: Boolean, initialUrl: String, initi
     var canGoBack by mutableStateOf(false)
     var canGoForward by mutableStateOf(false)
     var desktopMode by mutableStateOf(false)
+
+    /** The user did not ask for it: it ends with the next address. */
+    var isDesktopForStore = false
     var blockedAds by mutableIntStateOf(0)
     var webView by mutableStateOf<BrowserWebView?>(null)
     var icon by mutableStateOf<Bitmap?>(null)
@@ -85,6 +88,12 @@ class BrowserTab(val id: Long, val incognito: Boolean, initialUrl: String, initi
 
     /** Goes up with every page that begins to load. */
     var pageStarts by mutableIntStateOf(0)
+
+    /** The page has nothing to scroll. Then the bars may not lie over it, or what is below them could never be reached. */
+    var isShort by mutableStateOf(false)
+
+    /** The colour at the lower end of a short page, which goes on behind the bar. 0 as long as it is not known. */
+    var paper by mutableIntStateOf(0)
 
     /** True after the user pulled the page down, until it has loaded or failed. */
     var isRefreshing by mutableStateOf(false)
@@ -160,7 +169,10 @@ class BrowserTab(val id: Long, val incognito: Boolean, initialUrl: String, initi
     internal val streamParts = HashSet<String>()
     internal var pageNumber = 0
     internal var searchJob: Job? = null
-    internal var searchedUrl = ""
+    /** The video that was read last, as PageReading calls it. */
+    internal var searchedName = ""
+    internal var searchedWhilePlaying = false
+    internal var waitsForPlayer = false
 }
 
 /** Web pages stop their video when the window is hidden. [keepPlaying] hides that from the page. */
@@ -196,13 +208,16 @@ class BrowserWebView(context: Context) : WebView(context) {
         margin = MARGIN * dp
     }
 
+    /** Whether everything is on the screen at once, if the page gets [height]. */
+    fun fitsInto(height: Int): Boolean = computeVerticalScrollRange() <= height + margin
+
     override fun onScrollChanged(left: Int, top: Int, oldLeft: Int, oldTop: Int) {
         super.onScrollChanged(left, top, oldLeft, oldTop)
         val bars = bars ?: return
         when (scroll.onScroll(top, top - oldTop, SystemClock.uptimeMillis())) {
             ScrollTracker.Wish.NOTHING -> Unit
             ScrollTracker.Wish.SHOW -> showBars(bars)
-            ScrollTracker.Wish.HIDE -> if (bars.gained == 0 && bars.mayHide && isLong(bars)) {
+            ScrollTracker.Wish.HIDE -> if (!bars.areAway && bars.mayHide && isLong(bars)) {
                 scroll.onBarsMove(SystemClock.uptimeMillis())
                 bars.hide()
             }
@@ -213,7 +228,7 @@ class BrowserWebView(context: Context) : WebView(context) {
         ScrollTracker.isLongEnough(computeVerticalScrollRange() - computeVerticalScrollExtent(), bars.gain, bars.gained, margin)
 
     private fun showBars(bars: PageBars) {
-        if (bars.gained == 0) return
+        if (!bars.areAway) return
         scroll.onBarsMove(SystemClock.uptimeMillis())
         bars.show()
     }

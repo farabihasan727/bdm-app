@@ -135,3 +135,11 @@ private suspend fun copy(window: Window, edge: Int, strip: Int, width: Int): Bit
         }
     }
 }
+
+/** The colour of most points right above [edge]. Null when nothing can be copied. */
+internal suspend fun colorAbove(window: Window, edge: Int): Int? {
+    val strip = 6
+    if (edge < strip) return null
+    val picture = copy(window, edge, strip, 48) ?: return null
+    return (0 until picture.width).map { picture.getPixel(it, picture.height - 1) }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
+}

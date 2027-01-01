@@ -40,7 +40,6 @@ val TypeFilter.icon: Int
 
 /** Everywhere the side menu can lead to. */
 enum class MenuPlace(val label: String, @DrawableRes val icon: Int) {
-    NEW_TAB("New tab", R.drawable.ic_add),
     INCOGNITO("New incognito tab", R.drawable.ic_incognito),
     BOOKMARKS("Bookmarks", R.drawable.ic_star),
     HISTORY("History", R.drawable.ic_history),
@@ -48,18 +47,15 @@ enum class MenuPlace(val label: String, @DrawableRes val icon: Int) {
     DOWNLOADS("Downloads", R.drawable.ic_download),
     PASSWORDS("Passwords", R.drawable.ic_key),
     VAULT("Private Vault", R.drawable.ic_lock),
-    APPEARANCE("Appearance", R.drawable.ic_palette),
-    GESTURES("Gestures", R.drawable.ic_gesture),
-    EXTENSIONS("Extensions", R.drawable.ic_extension),
     SETTINGS("Settings", R.drawable.ic_settings),
     UPDATE("Check for updates", R.drawable.ic_refresh),
     EXIT("Exit", R.drawable.ic_power),
 }
 
 private val groups = listOf(
-    listOf(MenuPlace.NEW_TAB, MenuPlace.INCOGNITO),
+    listOf(MenuPlace.INCOGNITO),
     listOf(MenuPlace.BOOKMARKS, MenuPlace.HISTORY, MenuPlace.WEB_APPS, MenuPlace.DOWNLOADS, MenuPlace.PASSWORDS, MenuPlace.VAULT),
-    listOf(MenuPlace.APPEARANCE, MenuPlace.GESTURES, MenuPlace.EXTENSIONS, MenuPlace.SETTINGS),
+    listOf(MenuPlace.SETTINGS),
     listOf(MenuPlace.EXIT),
 )
 

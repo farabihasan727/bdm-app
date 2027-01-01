@@ -82,7 +82,7 @@ object ReaderHtml {
             "body{margin:0;font-family:var(--font);font-size:var(--size);line-height:var(--height);overflow-wrap:anywhere;-webkit-tap-highlight-color:transparent}" +
             // Bangla has signs above and below the line, which need a little more room.
             "body:lang(bn){line-height:calc(var(--height) + .1)}" +
-            "main{max-width:40em;margin:0 auto;padding:1.4em var(--side) 7em}" +
+            "main{max-width:40em;margin:0 auto;padding:1.4em var(--side) 11em}" +
             "header{border-bottom:1px solid var(--line);margin-bottom:1.4em;padding-bottom:1em}" +
             "h1{font-size:1.55em;line-height:1.3;margin:0 0 .5em}" +
             ".bdm-names,.bdm-time{margin:0;font-size:.82em;line-height:1.5;color:var(--quiet)}" +

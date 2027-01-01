@@ -9,6 +9,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -19,11 +20,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -39,8 +42,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.bulls.downloadmanager.browser.StrokeReader
 import app.bulls.downloadmanager.data.Controls
+import app.bulls.downloadmanager.data.Drawing
 import app.bulls.downloadmanager.data.GestureAction
-import app.bulls.downloadmanager.data.Way
+import app.bulls.downloadmanager.data.OwnGesture
 import kotlin.math.abs
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
@@ -49,17 +53,19 @@ import kotlinx.coroutines.flow.map
 /** The shape that two fingers are drawing on the page right now. */
 @Stable
 class DrawnGesture {
-    var ways by mutableStateOf<List<Way>>(emptyList())
+    val trace = mutableStateListOf<Offset>()
+
+    /** What letting go would do. */
+    var found by mutableStateOf<OwnGesture?>(null)
         internal set
-    var isTooLong by mutableStateOf(false)
-        internal set
+    val isDrawing: Boolean get() = trace.isNotEmpty()
 }
 
 /**
  * Two fingers that move together draw a gesture. Everything else stays with the page: one finger, a pinch, three fingers,
  * and every direction in which no gesture of the user begins.
  */
-fun Modifier.drawGestures(drawn: DrawnGesture, isEnabled: () -> Boolean, controls: () -> Controls, onStep: () -> Unit, onDone: (GestureAction) -> Unit): Modifier = pointerInput(drawn) {
+fun Modifier.drawGestures(drawn: DrawnGesture, isEnabled: () -> Boolean, controls: () -> Controls, /** The shape so far has become a known one. */ onFound: () -> Unit, onDone: (GestureAction) -> Unit): Modifier = pointerInput(drawn) {
     val step = GESTURE_STEP.toPx()
     awaitEachGesture {
         awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -68,6 +74,7 @@ fun Modifier.drawGestures(drawn: DrawnGesture, isEnabled: () -> Boolean, control
         var apart = 0f
         var isOurs = false
         var isOver = false
+        val way = mutableListOf<Offset>()
         try {
             while (true) {
                 val event = awaitPointerEvent(PointerEventPass.Initial)
@@ -90,6 +97,8 @@ fun Modifier.drawGestures(drawn: DrawnGesture, isEnabled: () -> Boolean, control
                 val open = reader
                 if (open == null) {
                     reader = StrokeReader(step).apply { add(middle.x, middle.y) }
+                    way.clear()
+                    way += middle
                     from = middle
                     apart = distance
                     continue
@@ -98,97 +107,81 @@ fun Modifier.drawGestures(drawn: DrawnGesture, isEnabled: () -> Boolean, control
                     isOver = true // A pinch.
                     continue
                 }
-                if (!open.add(middle.x, middle.y) && !open.isTooLong) continue
+                if (!open.add(middle.x, middle.y)) continue
+                way += middle
+                if (!open.isMeant) continue
                 if (!isOurs) {
-                    if (!controls().hasGestureFrom(open.ways.first())) {
+                    if (!controls().hasGestureToward(open.wayX, open.wayY)) {
                         isOver = true
                         continue
                     }
                     isOurs = true
                     event.changes.forEach { it.consume() }
-                }
-                if (open.ways != drawn.ways) onStep()
-                drawn.ways = open.ways
-                drawn.isTooLong = open.isTooLong
+                    drawn.trace.addAll(way)
+                } else drawn.trace += middle
+                val now = open.drawing()?.let(controls()::gestureFor)
+                if (now != null && now != drawn.found) onFound()
+                drawn.found = now
             }
-            val action = if (isOurs && !drawn.isTooLong) controls().actionFor(drawn.ways) else null
-            if (action != null) onDone(action)
+            if (isOurs) drawn.found?.let { onDone(it.action) }
         } finally {
-            drawn.ways = emptyList()
-            drawn.isTooLong = false
+            drawn.trace.clear()
+            drawn.found = null
         }
     }
 }
 
-internal val GESTURE_STEP = 24.dp
+internal val GESTURE_STEP = 18.dp
 
-/** In the middle of the page, while the fingers draw: the shape so far, and what letting go would do. */
+/** While the fingers draw: their line on the page, and in the middle what letting go would do. */
 @Composable
-fun GestureHint(drawn: DrawnGesture, controls: Controls, modifier: Modifier) {
+fun GestureHint(drawn: DrawnGesture, modifier: Modifier) {
+    val color = MaterialTheme.colorScheme.primary
     // Stays readable while it fades away.
-    var last by remember { mutableStateOf<List<Way>>(emptyList()) }
-    if (drawn.ways.isNotEmpty()) last = drawn.ways
-    AnimatedVisibility(drawn.ways.isNotEmpty(), modifier, fadeIn(tween(Motion.SHORT)) + scaleIn(Motion.lively(), 0.8f), fadeOut(tween(Motion.LEAVE))) {
-        val action = if (drawn.isTooLong) null else controls.actionFor(last)
-        Surface(shape = MaterialTheme.shapes.large, color = OverVideo.message, contentColor = OverVideo.content) {
-            Column(Modifier.widthIn(min = 140.dp).padding(horizontal = 24.dp, vertical = 18.dp), Arrangement.spacedBy(10.dp), Alignment.CenterHorizontally) {
-                GestureShape(last, 56.dp, if (action == null) OverVideo.content.copy(alpha = 0.55f) else OverVideo.content)
-                Text(action?.label ?: "No gesture", style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center)
+    var last by remember { mutableStateOf<OwnGesture?>(null) }
+    if (drawn.isDrawing) last = drawn.found
+    Box(
+        modifier.drawBehind {
+            if (drawn.trace.size < 2) return@drawBehind
+            drawPath(drawn.trace.toPath(), Color.Black.copy(alpha = 0.35f), style = Stroke(11.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+            drawPath(drawn.trace.toPath(), color, style = Stroke(7.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+        },
+        contentAlignment = Alignment.Center,
+    ) {
+        AnimatedVisibility(drawn.isDrawing, enter = fadeIn(tween(Motion.SHORT)) + scaleIn(Motion.lively(), 0.8f), exit = fadeOut(tween(Motion.LEAVE))) {
+            Surface(shape = MaterialTheme.shapes.large, color = OverVideo.message, contentColor = OverVideo.content) {
+                Column(Modifier.widthIn(min = 140.dp).padding(horizontal = 24.dp, vertical = 18.dp), Arrangement.spacedBy(10.dp), Alignment.CenterHorizontally) {
+                    val found = last
+                    if (found != null) GestureShape(found.drawing, 52.dp, OverVideo.content)
+                    Text(found?.action?.label ?: "Go on drawing", style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center)
+                }
             }
         }
     }
+}
+
+internal fun List<Offset>.toPath(): Path = Path().apply {
+    moveTo(this@toPath[0].x, this@toPath[0].y)
+    for (i in 1 until this@toPath.size) lineTo(this@toPath[i].x, this@toPath[i].y)
 }
 
 /** A drawing of a gesture: a dot where it begins, an arrow where it ends. */
 @Composable
-fun GestureShape(ways: List<Way>, size: Dp, color: Color = MaterialTheme.colorScheme.primary, modifier: Modifier = Modifier) {
-    val spoken = ways.joinToString(", then ") { it.name.lowercase() }
+fun GestureShape(drawing: Drawing, size: Dp, color: Color = MaterialTheme.colorScheme.primary, modifier: Modifier = Modifier, thickness: Float = 0.075f) {
+    val spoken = remember(drawing) { drawing.spoken }
     Canvas(modifier.size(size).semantics { contentDescription = spoken }) {
-        if (ways.isEmpty()) return@Canvas
-        val points = pointsOf(ways)
-        val left = points.minOf { it.x }
-        val top = points.minOf { it.y }
-        val wide = points.maxOf { it.x } - left
-        val high = points.maxOf { it.y } - top
-        val room = this.size.minDimension * 0.72f
-        val unit = room / maxOf(wide, high, 1f)
-        val shift = Offset((this.size.width - wide * unit) / 2, (this.size.height - high * unit) / 2)
-        val line = points.map { Offset((it.x - left) * unit, (it.y - top) * unit) + shift }
-        val stroke = this.size.minDimension * 0.075f
-        val path = Path().apply {
-            moveTo(line[0].x, line[0].y)
-            line.drop(1).forEach { lineTo(it.x, it.y) }
-        }
-        drawPath(path, color, style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        val unit = this.size.minDimension * 0.72f / 100f
+        val wide = drawing.spots.maxOf { it.x } * unit
+        val high = drawing.spots.maxOf { it.y } * unit
+        val shift = Offset((this.size.width - wide) / 2, (this.size.height - high) / 2)
+        val line = drawing.spots.map { Offset(it.x * unit, it.y * unit) + shift }
+        val stroke = this.size.minDimension * thickness
+        drawPath(line.toPath(), color, style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
         drawCircle(color, stroke * 1.25f, line.first())
         val end = line.last()
-        val back = (line[line.size - 2] - end).let { it / it.getDistance() } * (stroke * 2.7f)
+        val before = line.lastOrNull { (it - end).getDistance() > stroke } ?: return@Canvas
+        val back = (before - end).let { it / it.getDistance() } * (stroke * 2.7f)
         val beside = Offset(-back.y, back.x) * 0.8f
-        val head = Path().apply {
-            moveTo((end + back + beside).x, (end + back + beside).y)
-            lineTo(end.x, end.y)
-            lineTo((end + back - beside).x, (end + back - beside).y)
-        }
-        drawPath(head, color, style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        drawPath(listOf(end + back + beside, end, end + back - beside).toPath(), color, style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
 }
-
-/** A way straight back is drawn a little beside the one before, or nobody could see it. */
-private fun pointsOf(ways: List<Way>): List<Offset> {
-    val points = mutableListOf(Offset.Zero)
-    ways.forEachIndexed { index, way ->
-        val step = when (way) {
-            Way.UP -> Offset(0f, -1f)
-            Way.DOWN -> Offset(0f, 1f)
-            Way.LEFT -> Offset(-1f, 0f)
-            Way.RIGHT -> Offset(1f, 0f)
-        }
-        val before = ways.getOrNull(index - 1)
-        val isBack = before != null && before != way && (before in sideways) == (way in sideways)
-        if (isBack) points += points.last() + if (way in sideways) Offset(0f, 0.3f) else Offset(0.3f, 0f)
-        points += points.last() + step
-    }
-    return points
-}
-
-private val sideways = setOf(Way.LEFT, Way.RIGHT)

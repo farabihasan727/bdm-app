@@ -100,6 +100,14 @@ data class HistoryEntry(
     val visitedAt: Long = System.currentTimeMillis(),
 )
 
+/** [folded] is [query] in small letters, so the same words are there only once. */
+@Entity(tableName = "searches")
+data class SearchEntry(
+    @PrimaryKey val folded: String,
+    val query: String,
+    val timestamp: Long = System.currentTimeMillis(),
+)
+
 @Entity(tableName = "saved_tabs")
 data class SavedTab(
     @PrimaryKey val position: Int,
@@ -228,11 +236,37 @@ interface BrowserDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun addHistory(entries: List<HistoryEntry>)
 
+    /** Some sites give a page its real name only after it has loaded. */
+    @Query("UPDATE history SET title = :title WHERE url = :url")
+    suspend fun nameHistory(url: String, title: String)
+
     @Query("DELETE FROM history WHERE id = :id")
     suspend fun removeHistory(id: Long)
 
     @Query("DELETE FROM history")
     suspend fun clearHistory()
+
+    /** 100 are kept. Older ones go when a new one comes. */
+    @Query("SELECT * FROM searches ORDER BY timestamp DESC LIMIT 100")
+    fun searches(): Flow<List<SearchEntry>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun addSearch(entry: SearchEntry)
+
+    @Query("DELETE FROM searches WHERE folded NOT IN (SELECT folded FROM searches ORDER BY timestamp DESC LIMIT 100)")
+    suspend fun trimSearches()
+
+    @Transaction
+    suspend fun saveSearch(entry: SearchEntry) {
+        addSearch(entry)
+        trimSearches()
+    }
+
+    @Query("DELETE FROM searches WHERE folded = :folded")
+    suspend fun removeSearch(folded: String)
+
+    @Query("DELETE FROM searches")
+    suspend fun clearSearches()
 
     @Query("SELECT * FROM saved_tabs ORDER BY position")
     suspend fun savedTabs(): List<SavedTab>
@@ -256,8 +290,8 @@ interface BrowserDao {
 }
 
 @Database(
-    entities = [DownloadTask::class, Segment::class, Bookmark::class, HistoryEntry::class, SavedTab::class],
-    version = 4,
+    entities = [DownloadTask::class, Segment::class, Bookmark::class, HistoryEntry::class, SavedTab::class, SearchEntry::class],
+    version = 5,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -287,6 +321,13 @@ abstract class AppDatabase : RoomDatabase() {
         val ADD_MADE_SUBTITLES = object : Migration(3, 4) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE tasks ADD COLUMN madeSubtitles TEXT")
+            }
+        }
+
+        /** Version 4 did not remember searches. */
+        val ADD_SEARCHES = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `searches` (`folded` TEXT NOT NULL, `query` TEXT NOT NULL, `timestamp` INTEGER NOT NULL, PRIMARY KEY(`folded`))")
             }
         }
     }

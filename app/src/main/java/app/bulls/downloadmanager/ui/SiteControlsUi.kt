@@ -30,7 +30,7 @@ import app.bulls.downloadmanager.browser.BrowserTab
 /** Everything that counts only for the site in [tab]. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SiteSheet(tab: BrowserTab, hasAdBlocker: Boolean, close: () -> Unit) {
+fun SiteSheet(tab: BrowserTab, hasAdBlocker: Boolean, /** Null where there is nothing around the page. */ onImmersive: (() -> Unit)?, close: () -> Unit) {
     val tabs = LocalTabs.current
     val host = tab.pageHost
     val rules = Graph.sites.of(tab.incognito)
@@ -68,21 +68,30 @@ fun SiteSheet(tab: BrowserTab, hasAdBlocker: Boolean, close: () -> Unit) {
                 isEnabled = !isCompatible,
             ) { isOn -> tabs.changeSite(tab) { all, site -> all.withCopy(site, isFree = isOn) } }
             HorizontalDivider()
-            Row(
-                Modifier.fillMaxWidth().clickable(role = Role.Button) {
-                    close()
-                    tabs.editPage(tab)
-                }.padding(vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                AppIcon(R.drawable.ic_edit, null)
-                Column(Modifier.weight(1f)) {
-                    Text("Edit the text of this page", style = MaterialTheme.typography.titleMedium)
-                    Note("Only you see the changes. They are gone when the page loads again.")
-                }
+            if (onImmersive != null) DoRow(R.drawable.ic_fullscreen, "Immersive mode", "Nothing but the page. Back or the small button ends it.") {
+                close()
+                onImmersive()
+            }
+            DoRow(R.drawable.ic_edit, "Edit the text of this page", "Only you see the changes. They are gone when the page loads again.") {
+                close()
+                tabs.editPage(tab)
             }
             if (tab.incognito) Note("This is an incognito tab. Your choices here are forgotten when the last one closes.")
+        }
+    }
+}
+
+@Composable
+private fun DoRow(icon: Int, title: String, note: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        AppIcon(icon, null)
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Note(note)
         }
     }
 }

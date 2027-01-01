@@ -58,6 +58,7 @@ import app.bulls.downloadmanager.data.SaverTime
 import app.bulls.downloadmanager.data.SearchEngine
 import app.bulls.downloadmanager.data.SettingsStore
 import app.bulls.downloadmanager.extractor.ShareAndClipboardHandler
+import app.bulls.downloadmanager.update.AutoUpdate
 import app.bulls.downloadmanager.util.ErrorLog
 import app.bulls.downloadmanager.util.formatBytes
 import java.io.IOException
@@ -79,12 +80,11 @@ enum class SettingsPlace(val label: String, @DrawableRes val icon: Int) {
     DEVELOPER("Developer options", R.drawable.ic_code),
 }
 
-/** [start] is the page to open at once. Then Back leaves the settings, because the user never saw the overview. */
 @Composable
-fun SettingsScreen(settings: AppSettings, start: SettingsPlace?, onAbout: () -> Unit, onUpdate: () -> Unit, onShare: () -> Unit, onOpen: (String) -> Unit, onBack: () -> Unit) {
-    var place by rememberSaveable { mutableStateOf(start) }
+fun SettingsScreen(settings: AppSettings, onAbout: () -> Unit, onUpdate: () -> Unit, onShare: () -> Unit, onOpen: (String) -> Unit, onBack: () -> Unit) {
+    var place by rememberSaveable { mutableStateOf<SettingsPlace?>(null) }
     val overview = rememberScrollState()
-    val leave: () -> Unit = { if (start != null) onBack() else place = null }
+    val leave: () -> Unit = { place = null }
     AnimatedContent(
         place,
         Modifier.fillMaxSize(),
@@ -165,8 +165,9 @@ private fun BrowsingSettings(settings: AppSettings, onBack: () -> Unit) {
     val controls = editor.current(settings.controls)
     BackHandler(onBack = onBack)
     SettingsPage(SettingsPlace.BROWSING.label, onBack) {
-        Setting("Search engine") { Options(SearchEngine.entries, settings.searchEngine, { it.label }) { save { store.setSearchEngine(it) } } }
-        HorizontalDivider()
+        var choosing by remember { mutableStateOf(false) }
+        ButtonSetting("Search engine", "${settings.searchEngine.label}. Holding the address in the bar asks for it too.", "Change") { choosing = true }
+        if (choosing) EngineSheet(settings.searchEngine) { choosing = false }
         SwitchSetting("Stack tabs of the same website", "In the tab overview they become one stack. A tap opens it.", controls.groupTabs) { editor.keep(settings.controls, controls.copy(groupTabs = it)) }
         SwitchSetting("Background sound", "Music and speech go on when the screen is off or another app is open.", settings.backgroundPlay) { save { store.setBackgroundPlay(it) } }
         SwitchSetting("Smoothest scrolling", "Uses the highest speed of a 90 or 120 Hz screen. Costs some battery, and rests while a video or battery saver is on.", settings.smoothScrolling) {
@@ -240,7 +241,7 @@ private fun SavingSettings(settings: AppSettings, onBack: () -> Unit) {
             Options(LightTime.entries, settings.light, { it.label }) { save { store.setLight(it) } }
             Note(
                 (if (now.isLight) "On now. " else "") +
-                    "Only the open page stays in memory, the bar stops mirroring the page, scrolling uses the usual speed, and videos are not looked up before you ask.",
+                    "Only the open page stays in memory, the bar stops mirroring the page, scrolling uses the usual speed, and the qualities of a video are not looked up before it plays.",
             )
         }
     }
@@ -272,7 +273,7 @@ private fun DownloadSettings(settings: AppSettings, onBack: () -> Unit) {
         }
         HorizontalDivider()
         Group("Videos and links") {
-            SwitchSetting("Find qualities automatically", "Starts reading as soon as a video opens on YouTube, Facebook and similar sites. Uses some battery.", settings.autoQualities) { save { store.setAutoQualities(it) } }
+            SwitchSetting("Find qualities automatically", "Starts as soon as a video opens or plays, so its downloads are ready when you want them.", settings.autoQualities) { save { store.setAutoQualities(it) } }
             SwitchSetting("Save subtitles with videos", "In the language you used last, else Bangla or English. You can change it before each download.", settings.autoSubtitles) { save { store.setAutoSubtitles(it) } }
             SubtitleModels()
             SwitchSetting("Offer copied links", "Asks once to download a link you copied, when you open the app.", settings.clipboardLinks) { save { store.setClipboardLinks(it) } }
@@ -356,7 +357,8 @@ private fun HelpSettings(settings: AppSettings, onAbout: () -> Unit, onUpdate: (
         ButtonSetting("New versions", "Looks for a newer Bull Browser.", "Check", onClick = onUpdate)
         var version by remember { mutableStateOf("") }
         LaunchedEffect(settings.lastYtDlpUpdate) { version = Graph.ytDlp.version() ?: "Not ready" }
-        UpdateRow("Video sites", "yt-dlp ${version.ifEmpty { "is being checked" }}. Update it when a video site stops working.") {
+        SwitchSetting("Automatic updates", "Keeps the filter list and yt-dlp fresh while you use the app. When it is off, websites can stop working until you tap Update.", settings.autoUpdate) { save { Graph.settings.setAutoUpdate(it) } }
+        UpdateRow("Video sites", "yt-dlp ${version.ifEmpty { "is being checked" }}. Updated ${AutoUpdate.dayOf(settings.lastYtDlpUpdate)}. Update it when a video site stops working.") {
             Graph.ytDlp.update()
             "yt-dlp is up to date"
         }

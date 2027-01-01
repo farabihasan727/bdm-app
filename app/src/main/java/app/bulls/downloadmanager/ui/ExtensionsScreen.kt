@@ -2,6 +2,7 @@ package app.bulls.downloadmanager.ui
 
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -46,6 +47,8 @@ import androidx.compose.ui.unit.dp
 import app.bulls.downloadmanager.Graph
 import app.bulls.downloadmanager.R
 import app.bulls.downloadmanager.extension.Extension
+import app.bulls.downloadmanager.extension.Store
+import app.bulls.downloadmanager.extension.StoreLink
 import app.bulls.downloadmanager.extension.UserScript
 import app.bulls.downloadmanager.util.hostOf
 import java.io.IOException
@@ -66,7 +69,7 @@ private val START = """
 GM_addStyle('body { font-size: 120% }');
 """.trimStart()
 
-/** The user scripts: small programs that change websites. */
+/** Add-ons from the stores and user scripts: small programs that change websites. */
 @Composable
 fun ExtensionsScreen(onOpen: (String) -> Unit, onBack: () -> Unit) {
     val store = Graph.extensions
@@ -82,7 +85,28 @@ fun ExtensionsScreen(onOpen: (String) -> Unit, onBack: () -> Unit) {
         return
     }
     SettingsPage("Extensions", onBack) {
-        val (ready, own) = all.orEmpty().partition { it.isReady }
+        val (ready, others) = all.orEmpty().partition { it.isReady }
+        val (addOns, own) = others.partition { it.script.isAddOn }
+        val remove: (Extension) -> Unit = { one ->
+            Graph.scope.launch {
+                val undo = store.remove(one)
+                Graph.undo.offer("${one.script.name} removed", undo)
+            }
+        }
+        Group("Add-ons from the stores") {
+            if (addOns.isEmpty()) Note("Open a store and then the page of an add-on. A button to add it appears there.")
+            addOns.forEach { one ->
+                ExtensionRow(one) { scope.launch { store.setOn(one.id, it) } }
+                Row {
+                    TextButton(onClick = { Graph.tabs.scriptOffer = one.script.source }) { Text("Update") }
+                    TextButton(onClick = { remove(one) }) { Text("Remove") }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Store.entries.forEach { FilledTonalButton(onClick = { onOpen(it.home) }) { Text(it.label) } }
+            }
+        }
+        HorizontalDivider()
         Group("Ready to use") { ready.forEach { one -> ExtensionRow(one) { scope.launch { store.setOn(one.id, it) } } } }
         HorizontalDivider()
         Group("Your scripts") {
@@ -91,18 +115,16 @@ fun ExtensionsScreen(onOpen: (String) -> Unit, onBack: () -> Unit) {
                 ExtensionRow(one) { scope.launch { store.setOn(one.id, it) } }
                 Row {
                     TextButton(onClick = { editing = one.id }) { Text("Edit") }
-                    TextButton(onClick = {
-                        Graph.scope.launch {
-                            val undo = store.remove(one)
-                            Graph.undo.offer("${one.script.name} removed", undo)
-                        }
-                    }) { Text("Remove") }
+                    TextButton(onClick = { remove(one) }) { Text("Remove") }
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilledTonalButton(onClick = { onOpen(LIBRARY) }) { Text("Find scripts") }
                 FilledTonalButton(onClick = { editing = "" }) { Text("Write one") }
             }
+        }
+        HorizontalDivider()
+        Group("Add by link") {
             val go = {
                 if (address.isNotBlank()) Graph.tabs.scriptOffer = address.trim().let { if ("://" in it) it else "https://$it" }
             }
@@ -110,19 +132,19 @@ fun ExtensionsScreen(onOpen: (String) -> Unit, onBack: () -> Unit) {
                 address,
                 { address = it },
                 Modifier.fillMaxWidth(),
-                label = { Text("Address of a script") },
-                placeholder = { Text("https://…/name.user.js") },
+                label = { Text("Link of an add-on or a script") },
+                placeholder = { Text("https://…") },
                 singleLine = true,
-                trailingIcon = { AppIconButton(R.drawable.ic_download, "Load this script", onClick = go) },
+                trailingIcon = { AppIconButton(R.drawable.ic_download, "Look at it", onClick = go) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
                 keyboardActions = KeyboardActions { go() },
             )
         }
         HorizontalDivider()
         Group("Good to know") {
-            Note("A script can read and change everything on the pages it runs on. Only add scripts you trust.")
-            Note("Scripts rest in incognito tabs and on sites in compatibility mode. Changes count when a page loads again.")
-            Note("Add-ons from the Chrome and Firefox stores cannot run here, because Android's page engine has no place for them. Many have a user script that does the same.")
+            Note("Add-ons and scripts can read and change everything on the pages they run on. Only add what you trust.")
+            Note("They rest in incognito tabs and on sites in compatibility mode. Changes count when a page loads again.")
+            Note("The part of an add-on that works inside pages runs here. Android has no place for the rest: its own menu, and blocking what pages load. Before you add one, you see what will be missing.")
         }
     }
 }
@@ -195,6 +217,7 @@ fun ScriptInstallSheet(address: String, close: () -> Unit) {
     val scope = rememberCoroutineScope()
     var script by remember(address) { mutableStateOf<UserScript?>(null) }
     var problem by remember(address) { mutableStateOf<String?>(null) }
+    val link = remember(address) { StoreLink.of(address) }
     var isBusy by remember { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
     LaunchedEffect(address, attempt) {
@@ -202,20 +225,23 @@ fun ScriptInstallSheet(address: String, close: () -> Unit) {
         try {
             script = Graph.extensions.look(address)
         } catch (e: IOException) {
-            problem = e.message ?: "The script could not be loaded."
+            problem = e.message ?: "It could not be loaded."
         }
     }
     ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 24.dp), Arrangement.spacedBy(12.dp)) {
             val found = script
-            Text(found?.name ?: "Add a script", style = MaterialTheme.typography.titleLarge)
+            Text(found?.name ?: if (link != null) "Add an add-on" else "Add a script", style = MaterialTheme.typography.titleLarge)
             if (found == null && problem == null) LinearProgressIndicator(Modifier.fillMaxWidth())
             problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (found != null) {
                 if (found.description.isNotEmpty()) Text(found.description)
                 Text("Runs on ${places(found)}", style = MaterialTheme.typography.titleSmall)
                 if (found.missing.isNotEmpty()) Text("It also wants something this browser does not have (${found.missing.take(3).joinToString()}), so parts of it may not work.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("From ${hostOf(address)}. It can read and change everything on these pages, so only add it if you trust its author.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (found.notes.isNotEmpty()) Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.shapes.medium).padding(16.dp), Arrangement.spacedBy(8.dp)) {
+                    found.notes.forEach { Text(it, color = MaterialTheme.colorScheme.onSecondaryContainer, style = MaterialTheme.typography.bodyMedium) }
+                }
+                Text("From ${link?.let { "the ${it.store.label} store" } ?: hostOf(address)}. It can read and change everything on these pages, so only add it if you trust its author.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp, Alignment.End)) {
                 TextButton(onClick = close) { Text("Cancel") }
@@ -229,7 +255,7 @@ fun ScriptInstallSheet(address: String, close: () -> Unit) {
                                 Graph.tabs.message = "${found.name} added. It starts when a page loads."
                                 close()
                             } catch (e: IOException) {
-                                problem = e.message ?: "The script could not be saved."
+                                problem = e.message ?: "It could not be saved."
                             }
                             isBusy = false
                         }

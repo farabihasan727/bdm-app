@@ -68,7 +68,6 @@ import androidx.datastore.preferences.core.edit
 import app.bulls.downloadmanager.Graph
 import app.bulls.downloadmanager.R
 import app.bulls.downloadmanager.data.AppSettings
-import app.bulls.downloadmanager.data.Way
 import app.bulls.downloadmanager.extractor.ShareAndClipboardHandler
 import app.bulls.downloadmanager.passwords.DeviceOwner
 import app.bulls.downloadmanager.passwords.LoginSite

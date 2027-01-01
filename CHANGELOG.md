@@ -1,5 +1,47 @@
 <!-- The window for a new version shows every version that the user has missed. The newest one is in WHATS_NEW.md. Its text moves here when the next one is written. -->
 
+# 3.4
+
+## বাংলা
+
+- সার্চ বারে চাপলে আগের সার্চগুলো দেখা যায়, নতুনটা সবার ওপরে। লিখতে থাকলে মিল থাকা সার্চগুলোই থাকে।
+- লেখায় চাপলে সাথে সাথে সার্চ হয়। ডানের তীরে চাপলে লেখাটি সার্চ বারে বসে, তখন আরও শব্দ যোগ করা যায়।
+- কোনো সার্চ মুছতে তার ওপর চেপে ধরুন। Clear browsing data দিলে সব সার্চ মুছে যায়।
+- ইনকগনিটো ট্যাবের সার্চ কখনো জমা থাকে না।
+- বিজ্ঞাপন আটকানোর তালিকা ও yt-dlp এখন অ্যাপ খুললে পেছনে নিজে নিজে আপডেট হয়। শেষ আপডেটের দিন ও বন্ধ করার সুইচ আছে Settings-এ।
+
+## English
+
+- Tap a search bar to see your recent searches, the newest first. The list narrows down while you type.
+- Tap a search to run it again. The arrow on its right puts it into the search bar, so you can add more words.
+- Press and hold a search to remove it. "Clear browsing data" removes all of them.
+- Searches in incognito tabs are never saved.
+- The ad filter list and yt-dlp now update by themselves in the background. Settings shows the last update and has a switch for it.
+
+# 3.3
+
+## বাংলা
+
+- নতুন অডিও প্লেয়ার: গানের ছবি, শিল্পীর নাম ও মান দেখায়। ছোট করলে নিচে ছোট প্লেয়ার থাকে, তখন অন্য পেজ দেখা যায়।
+- একটার পর একটা গান: তালিকা নিজে সাজানো যায়, এলোমেলো (Shuffle) ও বারবার (Repeat) চালানো যায়।
+- ভিডিওকে অডিও হিসেবে শোনা: ভিডিওর ওপরে হেডফোনের চিহ্নে চাপুন। এক চাপে আবার ভিডিওতে ফেরা যায়।
+- ইকুয়ালাইজার, বেস ও ভলিউম বুস্ট, ০.৫ থেকে ২.৫ গুণ গতি, চুপ থাকা অংশ বাদ দেওয়া এবং স্লিপ টাইমার।
+- গানের কথা বা রেকর্ডিংয়ের লেখা সময়ের সাথে মিলিয়ে দেখায়। লেখা না থাকলে ফোন নিজেই বানাতে পারে।
+- লম্বা অডিও যেখানে থামিয়েছিলেন সেখান থেকেই আবার শুরু হয়।
+- নতুন ডাউনলোড এখন Download/BDM ফোল্ডারে জমা হয়। আগের ফাইলগুলো Download/BULLS ফোল্ডারেই থাকে এবং আগের মতোই চলে।
+- নতুন আপডেটের খবর প্রতি সংস্করণে একবারই দেখানো হয়। পরে মেনু থেকে যেকোনো সময় আপডেট করা যায়।
+
+## English
+
+- A new audio player with cover, artist and quality. Made small, it stays at the bottom while you look at other pages.
+- One song after the other: change the order of the queue, shuffle it or repeat it.
+- Listen to a video: tap the headphones above the picture. One more tap brings the video back.
+- Equalizer, bass and volume boost, speed from 0.5x to 2.5x, skipping of silence, and a sleep timer.
+- Lyrics and transcripts that follow the sound. Without a text, the phone can write one itself.
+- Long recordings go on where you stopped.
+- New downloads are saved in Download/BDM. Earlier files stay in Download/BULLS and work as before.
+- The app tells you about each new version only once. You can update later from the menu at any time.
+
 # 3.2
 
 ## বাংলা

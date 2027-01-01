@@ -107,20 +107,22 @@ data class Controls(
     /** Without the address or the menu, nobody could come back here. */
     fun without(item: BarItem): Controls = if (item in alwaysThere) this else copy(bar = bar - item)
 
-    /** Null if no gesture has exactly this shape. */
-    fun actionFor(ways: List<Way>): GestureAction? = gestures.firstOrNull { it.ways == ways }?.action
+    /** Of several shapes that fit, the one that fits best. Null if there is none. */
+    fun gestureFor(drawing: Drawing): OwnGesture? = gestures.filter { it.drawing.isLike(drawing) }.maxByOrNull { it.drawing.likeness(drawing) }
+
+    fun actionFor(drawing: Drawing): GestureAction? = gestureFor(drawing)?.action
 
     /** Everything else with two fingers belongs to the page. */
-    fun hasGestureFrom(way: Way): Boolean = gestures.any { it.ways.first() == way }
+    fun hasGestureToward(dx: Float, dy: Float): Boolean = gestures.any { it.drawing.beginsToward(dx, dy) }
 
     /** A shape stands for one thing only. */
-    fun with(gesture: OwnGesture): Controls = when {
-        !gesture.isWhole -> this
-        gestures.any { it.ways == gesture.ways } -> copy(gestures = gestures.map { if (it.ways == gesture.ways) gesture else it })
-        else -> copy(gestures = gestures + gesture)
+    fun with(gesture: OwnGesture): Controls {
+        if (gesture.action == GestureAction.NOTHING) return this
+        val same = gestureFor(gesture.drawing) ?: return copy(gestures = gestures + gesture)
+        return copy(gestures = gestures.map { if (it == same) gesture else it })
     }
 
-    fun withoutGesture(ways: List<Way>): Controls = copy(gestures = gestures.filter { it.ways != ways })
+    fun withoutGesture(gesture: OwnGesture): Controls = copy(gestures = gestures - gesture)
 
     /** [dy] is how far the finger went down. */
     fun actionFor(dy: Float): GestureAction = if ((dy < 0) == addressAtBottom) swipeIn else swipeOut

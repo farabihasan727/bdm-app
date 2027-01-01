@@ -128,8 +128,7 @@ private fun MediaCard(info: MediaInfo, state: LinkState, onDownload: (DownloadRe
     var audio by remember(info) { mutableStateOf(info.videos.isEmpty()) }
     var container by remember(info) { mutableStateOf("mp4") }
     var quality by remember(info) { mutableIntStateOf(info.videos.map { it.quality }.let { all -> all.firstOrNull { it in 1..1080 } ?: all.firstOrNull() ?: 0 }) }
-    var audioFormat by remember(info) { mutableStateOf("mp3") }
-    var kbps by remember(info) { mutableIntStateOf(192) }
+    var sound by remember(info) { mutableStateOf(info.sounds.firstOrNull()) }
 
     var toVault by remember(info) { mutableStateOf(false) }
     val tasks = LinkTaskBuilder(info, state.cookies, state.userAgent, state.isPrivate)
@@ -144,7 +143,7 @@ private fun MediaCard(info: MediaInfo, state: LinkState, onDownload: (DownloadRe
             if (detail.isNotEmpty()) {
                 Text(detail.joinToString("  ·  "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (info.videos.isNotEmpty() && info.hasAudio) {
+            if (info.videos.isNotEmpty() && info.sounds.isNotEmpty()) {
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                     SegmentedButton(!audio, { audio = false }, SegmentedButtonDefaults.itemShape(0, 2)) { Text("Video") }
                     SegmentedButton(audio, { audio = true }, SegmentedButtonDefaults.itemShape(1, 2)) { Text("Audio only") }
@@ -165,12 +164,12 @@ private fun MediaCard(info: MediaInfo, state: LinkState, onDownload: (DownloadRe
                     Text("Download ${chosen?.label.orEmpty()} ${chosen?.container?.uppercase().orEmpty()}$size")
                 }
             } else {
-                Choices("Format", listOf("mp3", "m4a"), audioFormat, { it.uppercase() }) { audioFormat = it }
-                Choices("Bitrate", listOf(128, 192, 320), kbps, { "$it kbps" }) { kbps = it }
+                Choices("Quality", info.sounds, sound, { "${it?.label}, ${it?.detail}" }) { sound = it }
                 Button(
-                    onClick = { onDownload(DownloadRequest(tasks.audio(audioFormat, kbps).copy(toVault = toVault))) },
+                    onClick = { sound?.let { onDownload(DownloadRequest(tasks.sound(it).copy(toVault = toVault))) } },
+                    enabled = sound != null,
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text("Download ${audioFormat.uppercase()} $kbps kbps") }
+                ) { Text("Download ${sound?.label.orEmpty()}") }
             }
         }
     }

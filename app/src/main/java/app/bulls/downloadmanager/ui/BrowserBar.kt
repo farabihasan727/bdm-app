@@ -77,13 +77,11 @@ import app.bulls.downloadmanager.R
 import app.bulls.downloadmanager.browser.BrowserTab
 import app.bulls.downloadmanager.browser.TabGroups
 import app.bulls.downloadmanager.browser.TabSwipe
-import app.bulls.downloadmanager.data.AppSettings
 import app.bulls.downloadmanager.data.BarItem
 import app.bulls.downloadmanager.data.Controls
 import app.bulls.downloadmanager.data.GestureAction
 import app.bulls.downloadmanager.data.MotionStyle
 import app.bulls.downloadmanager.util.hostOf
-import app.bulls.downloadmanager.util.toBrowserUrl
 import kotlinx.coroutines.launch
 
 /** Also the height of what stands in the place of the bar for a moment. */
@@ -105,7 +103,7 @@ fun barHeight(controls: Controls): Dp = (if (hasOneRow(controls)) ONE_ROW else T
 @Composable
 fun BrowserBar(
     tab: BrowserTab,
-    settings: AppSettings,
+    typing: AddressTyping,
     controls: Controls,
     slide: TabSlide,
     activeDownloads: Int,
@@ -113,11 +111,13 @@ fun BrowserBar(
     onBusy: (Boolean) -> Unit,
     onAct: (GestureAction) -> Unit,
     onDrawer: () -> Unit,
+    onSearch: (String) -> Unit,
+    /** Holding the address asks for another search engine. */
+    onEngine: () -> Unit,
 ) {
     val tabs = Graph.tabs
     val focus = LocalFocusManager.current
-    var editing by remember { mutableStateOf(false) }
-    val typing = remember { AddressTyping() }
+    val editing = typing.isOpen
     // Changes twice for each page, not with every step of the progress.
     val isLoading by remember(tab) { derivedStateOf { tab.progress in 1..99 } }
     val shown = if (editing) typing.value else TextFieldValue(nameOf(tab))
@@ -125,8 +125,9 @@ fun BrowserBar(
     BackHandler(enabled = editing) { focus.clearFocus() }
     val hasKeyboard = WindowInsets.isImeVisible
     var hadKeyboard by remember { mutableStateOf(false) }
-    LaunchedEffect(editing, hasKeyboard) {
-        if (editing && hadKeyboard && !hasKeyboard) focus.clearFocus()
+    LaunchedEffect(editing, hasKeyboard, typing.removing) {
+        // A question on the screen sends the keyboard away too. That is not "Back".
+        if (editing && hadKeyboard && !hasKeyboard && typing.removing == null) focus.clearFocus()
         hadKeyboard = editing && hasKeyboard
     }
     LaunchedEffect(editing) { onBusy(editing) }
@@ -140,7 +141,7 @@ fun BrowserBar(
     val haptics = rememberHaptics()
     val swipe = rememberUpdatedState(
         SwipeTabs(
-            isEnabled = { !editing && controls.swipeTabs },
+            isEnabled = { !typing.isOpen && controls.swipeTabs },
             neighbour = { dx -> tabs.current?.let { TabSwipe.neighbour(TabGroups.inOrder(tabs.tabs, controls.groupTabs), it, dx) } },
             change = { next -> tabs.current?.let { slide.change(it, next, tabs::select) } },
             tick = haptics::tick,
@@ -148,6 +149,8 @@ fun BrowserBar(
     )
 
     val isWide = !hasOneRow(controls)
+    val floats = controls.addressAtBottom
+    val isAlone = floats && isWide
     val size = LocalLook.current.glass.size / 100f
     val hasSite = !editing && tab.url.isNotEmpty() && tab.pageHost.isNotEmpty()
     val window = LocalWindowInfo.current.containerSize
@@ -161,26 +164,23 @@ fun BrowserBar(
         val letters = if (isWide) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium
         val quiet = MaterialTheme.colorScheme.onSurfaceVariant
         Box(place.onSizeChanged { slide.width = it.width.toFloat() }.clip(barShape()).swipeTabs(slide) { swipe.value }) {
-            slide.other?.let { OtherAddress(it, letters, isWide, Modifier.graphicsLayer { translationX = slide.otherShift }) }
+            slide.other?.let { OtherAddress(it, letters, isWide, isAlone, Modifier.graphicsLayer { translationX = slide.otherShift }) }
             BasicTextField(
                 value = shown,
                 onValueChange = typing::change,
                 modifier = Modifier.fillMaxSize().graphicsLayer { translationX = slide.shift }.focusRequester(field)
-                    .focusOnlyWhenTouched { editing || tabs.wantsTyping }.onFocusChanged { state ->
-                    if (state.isFocused && !editing) typing.begin(tab.url, nameOf(tab))
-                    editing = state.isFocused
+                    .focusOnlyWhenTouched { typing.isOpen || tabs.wantsTyping }.onFocusChanged { state ->
+                    if (!state.isFocused) typing.end() else if (!typing.isOpen) typing.begin(tab.url, nameOf(tab))
                 },
                 singleLine = true,
                 textStyle = letters.copy(color = MaterialTheme.colorScheme.onSurface, textAlign = if (isWide && !editing) TextAlign.Center else TextAlign.Start),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go, autoCorrectEnabled = false),
                 keyboardActions = KeyboardActions(onGo = {
-                    val input = typing.value.text
-                    focus.clearFocus()
-                    if (input.isNotBlank()) tabs.load(toBrowserUrl(input, settings.searchEngine.queryUrl))
+                    onSearch(typing.value.text)
                 }),
                 decorationBox = { input ->
-                    Row(Modifier.fillMaxSize().addressField(), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxSize().addressField(isAlone), verticalAlignment = Alignment.CenterVertically) {
                         // Both ends are equally wide, so the name of the site stands in the middle.
                         if (hasSite) SiteButton(tab) { onAct(GestureAction.SITE) }
                         else Box(Modifier.width(42.dp), contentAlignment = Alignment.Center) {
@@ -202,6 +202,20 @@ fun BrowserBar(
                     }
                 },
             )
+            // Between the two small buttons. Once the field is open, it has the touches for itself.
+            if (!editing) Box(
+                Modifier.matchParentSize().padding(start = 42.dp, end = if (isWide || hasReload) 42.dp else 8.dp)
+                    .combinedClickable(
+                        remember { MutableInteractionSource() },
+                        indication = null,
+                        onClickLabel = "Search or type a link",
+                        onLongClickLabel = "Choose the search engine",
+                        onLongClick = {
+                            haptics.confirm()
+                            onEngine()
+                        },
+                    ) { tabs.wantsTyping = true },
+            )
         }
     }
 
@@ -210,7 +224,7 @@ fun BrowserBar(
         val hasPage = tab.url.isNotEmpty()
         when (item) {
             BarItem.ADDRESS -> Unit
-            BarItem.MENU -> BarButton(item, width) { onDrawer() }
+            BarItem.MENU -> BusyButton(item, activeDownloads, width) { onDrawer() }
             BarItem.HOME -> BarButton(item, width) { onAct(GestureAction.HOME) }
             BarItem.BACK -> BarButton(item, width, hasPage) { onAct(GestureAction.BACK) }
             BarItem.FORWARD -> BarButton(item, width, tab.canGoForward) { onAct(GestureAction.FORWARD) }
@@ -236,7 +250,7 @@ fun BrowserBar(
                 ) { onAct(GestureAction.ALL_TABS) },
                 contentAlignment = Alignment.Center,
             ) { TabCount(tabs.tabs.size) }
-            BarItem.MORE -> MoreButton(activeDownloads, width) { onAct(GestureAction.MENU) }
+            BarItem.MORE -> BusyButton(item, if (BarItem.MENU in (if (isWide) controls.bar else controls.compactRow)) 0 else activeDownloads, width) { onAct(GestureAction.MENU) }
         }
     }
 
@@ -252,16 +266,16 @@ fun BrowserBar(
         )
         .graphicsLayer { translationY = follow.value }
 
-    if (isWide) Column(swipes.padding(horizontal = 12.dp).padding(top = 8.dp, bottom = 4.dp).wrapContentWidth().widthIn(max = 640.dp)) {
+    if (isWide) Column(swipes.padding(horizontal = 12.dp).padding(top = if (floats) 4.dp else 8.dp, bottom = if (floats) 8.dp else 4.dp).wrapContentWidth().widthIn(max = 640.dp)) {
         address(Modifier.fillMaxWidth().height(42.dp * size))
         // While the address is being edited, the page needs the room of the buttons more. It gets it in one step, not in many.
         AnimatedVisibility(!editing, enter = fadeIn(tween(Motion.MEDIUM)), exit = ExitTransition.None) {
-            val tray = LocalGlass.current?.let { Modifier.glassPane(barShape(), it, MaterialTheme.colorScheme.surfaceContainerHigh) } ?: Modifier
+            val tray = if (floats) Modifier.floatingPane(barShape()) else LocalGlass.current?.let { Modifier.glassPane(barShape(), it, MaterialTheme.colorScheme.surfaceContainerHigh) } ?: Modifier
             Row(Modifier.padding(top = 6.dp).fillMaxWidth().height(48.dp * size).then(tray).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 controls.buttons.forEach { key(it) { Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { button(it) } } }
             }
         }
-    } else Row(swipes.height(ONE_ROW * size).padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+    } else Row((if (floats) swipes.padding(start = 10.dp, end = 10.dp, bottom = 6.dp).wrapContentWidth().widthIn(max = 640.dp) else swipes).height(ONE_ROW * size - if (floats) 6.dp else 0.dp).then(if (floats) Modifier.floatingPane(barShape()) else Modifier).padding(horizontal = if (floats) 6.dp else 2.dp), verticalAlignment = Alignment.CenterVertically) {
         controls.compactRow.forEach { item ->
             key(item) {
                 if (item == BarItem.ADDRESS) address(Modifier.weight(1f).height(40.dp * size))
@@ -310,9 +324,9 @@ private fun SiteButton(tab: BrowserTab, onClick: () -> Unit) {
     )
 }
 
-/** The downloads are in the menu, so its button shows how many run. A new one makes it hop, and the eye finds the place where it went. */
+/** The downloads are in the side menu, so its button shows how many run. A new one makes it hop, and the eye finds the place where it went. */
 @Composable
-private fun MoreButton(activeDownloads: Int, width: Dp, onClick: () -> Unit) {
+private fun BusyButton(item: BarItem, activeDownloads: Int, width: Dp, onClick: () -> Unit) {
     val hop = remember { Animatable(0f) }
     var before by remember { mutableIntStateOf(activeDownloads) }
     LaunchedEffect(activeDownloads) {
@@ -324,7 +338,7 @@ private fun MoreButton(activeDownloads: Int, width: Dp, onClick: () -> Unit) {
         }
     }
     Box(Modifier.graphicsLayer { translationY = hop.value * 14.dp.toPx() }) {
-        BarButton(BarItem.MORE, width, onClick = onClick)
+        BarButton(item, width, onClick = onClick)
         if (activeDownloads > 0) Badge(Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 2.dp), MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary) { Text("$activeDownloads") }
     }
 }
@@ -334,9 +348,9 @@ private fun nameOf(tab: BrowserTab): String = if (tab.url.isEmpty()) "" else hos
 
 /** The address of the neighbouring tab while it slides in or out. It looks like the real field, but cannot be used. */
 @Composable
-private fun OtherAddress(tab: BrowserTab, letters: TextStyle, isCentred: Boolean, modifier: Modifier) {
+private fun OtherAddress(tab: BrowserTab, letters: TextStyle, isCentred: Boolean, isAlone: Boolean, modifier: Modifier) {
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
-    Row(modifier.fillMaxSize().addressField(), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.fillMaxSize().addressField(isAlone), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.width(42.dp), contentAlignment = Alignment.Center) {
             AppIcon(if (tab.incognito) R.drawable.ic_incognito else if (tab.url.isEmpty()) R.drawable.ic_search else R.drawable.ic_tune, null, size = 20.dp, tint = quiet)
         }

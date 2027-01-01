@@ -80,6 +80,7 @@ private class ButtonHider : PageBars {
     // The button takes no room from the page. The tracker only wants to know whether something is hidden.
     override val gain get() = 1
     override val gained get() = if (isHidden) 1 else 0
+    override val areAway get() = isHidden
     override fun hide() {
         isHidden = true
     }
@@ -190,7 +191,7 @@ fun WebAppScreen(app: WebApp, tabs: TabManager, onOpenInBrowser: (String, Boolea
                 Tool("In browser", R.drawable.ic_globe) { tabs.shareAddress(tab)?.let { onOpenInBrowser(it, false) } },
             ),
         ) { showMenu = false }
-        if (showSite) SiteSheet(tab, settings.adBlock) { showSite = false }
+        if (showSite) SiteSheet(tab, settings.adBlock, null) { showSite = false }
         PageDialogs(tab) { asked = DownloadRequest(it, null) }
         asked?.let { request ->
             PreDownloadSheet(request, settings, {

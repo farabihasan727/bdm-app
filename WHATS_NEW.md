@@ -1,21 +1,25 @@
 ## বাংলা
 
-- নতুন অডিও প্লেয়ার: গানের ছবি, শিল্পীর নাম ও মান দেখায়। ছোট করলে নিচে ছোট প্লেয়ার থাকে, তখন অন্য পেজ দেখা যায়।
-- একটার পর একটা গান: তালিকা নিজে সাজানো যায়, এলোমেলো (Shuffle) ও বারবার (Repeat) চালানো যায়।
-- ভিডিওকে অডিও হিসেবে শোনা: ভিডিওর ওপরে হেডফোনের চিহ্নে চাপুন। এক চাপে আবার ভিডিওতে ফেরা যায়।
-- ইকুয়ালাইজার, বেস ও ভলিউম বুস্ট, ০.৫ থেকে ২.৫ গুণ গতি, চুপ থাকা অংশ বাদ দেওয়া এবং স্লিপ টাইমার।
-- গানের কথা বা রেকর্ডিংয়ের লেখা সময়ের সাথে মিলিয়ে দেখায়। লেখা না থাকলে ফোন নিজেই বানাতে পারে।
-- লম্বা অডিও যেখানে থামিয়েছিলেন সেখান থেকেই আবার শুরু হয়।
-- নতুন ডাউনলোড এখন Download/BDM ফোল্ডারে জমা হয়। আগের ফাইলগুলো Download/BULLS ফোল্ডারেই থাকে এবং আগের মতোই চলে।
-- নতুন আপডেটের খবর প্রতি সংস্করণে একবারই দেখানো হয়। পরে মেনু থেকে যেকোনো সময় আপডেট করা যায়।
+- BDM এখন Bull Browser: নতুন শুরুর পেজ, আর নিচে ভাসমান কাচের মতো বার। বারের চারপাশে পেজ দেখা যায়।
+- নিজের মতো সাজান: Settings-এর Appearance-এ রং, লেখা, কোণের গোলভাব, বারের কাচ ও বারের বাটন বদলানো যায়।
+- ভিডিও চালালেই ডাউনলোডের মানগুলো নিজে থেকে চলে আসে, YouTube-এ আগের চেয়ে অনেক দ্রুত।
+- শুধু অডিও নামানো যায়: মূল শব্দ M4A বা Opus-এ, অথবা MP3-তে সর্বোচ্চ ৩২০ kbps।
+- Chrome ও Firefox স্টোর থেকে এক্সটেনশন যোগ করা যায়। শুধু ওয়েবপেজের ভেতরের অংশ কাজ করে, তাই সব এক্সটেনশন চলে না।
+- নিজের জেসচার: যেকোনো আকৃতি আঁকুন, তারপর পেজে দুই আঙুলে সেটি আঁকলেই কাজ হয়।
+- ঠিকানার বাঁয়ের চিহ্নে চাপলে সেই সাইটের সব নিয়ন্ত্রণ: বিজ্ঞাপন, কপি ও পেস্ট, পেজের লেখা বদলানো এবং পুরো স্ক্রিনের Immersive mode।
+- History-তে দেখা পেজ ও সার্চ আলাদা থাকে এবং খোঁজা যায়। সার্চ বার চেপে ধরলে Google, DuckDuckGo, Bing বা Baidu বেছে নেওয়া যায়।
+- একই সাইটের ট্যাব এক দলে থাকে, আর ভুলে বন্ধ করা ট্যাব Undo দিয়ে ফেরানো যায়।
+- ডেটা ও ব্যাটারি বাঁচানোর সেটিং, আর যেকোনো সাইটকে আলাদা অ্যাপের মতো খোলার সুবিধা।
 
 ## English
 
-- A new audio player with cover, artist and quality. Made small, it stays at the bottom while you look at other pages.
-- One song after the other: change the order of the queue, shuffle it or repeat it.
-- Listen to a video: tap the headphones above the picture. One more tap brings the video back.
-- Equalizer, bass and volume boost, speed from 0.5x to 2.5x, skipping of silence, and a sleep timer.
-- Lyrics and transcripts that follow the sound. Without a text, the phone can write one itself.
-- Long recordings go on where you stopped.
-- New downloads are saved in Download/BDM. Earlier files stay in Download/BULLS and work as before.
-- The app tells you about each new version only once. You can update later from the menu at any time.
+- BDM is now Bull Browser, with a new start page and a glass bar that floats at the bottom. The page stays visible around it.
+- Make it yours: colours, text, round corners, the glass and the buttons of the bar are in Settings, under Appearance.
+- Play a video and its download qualities appear by themselves, on YouTube much faster than before.
+- Save only the sound: the original as M4A or Opus, or MP3 with up to 320 kbps.
+- Add extensions from the Chrome and Firefox stores. Only the part that works inside web pages runs, so not every extension works.
+- Your own gestures: draw any shape once, then draw it on a page with two fingers.
+- The sign to the left of the address opens the controls for that site: ads, copy and paste, editing the text, and immersive mode.
+- The history has pages and searches, and you can search in both. Hold the search bar to choose Google, DuckDuckGo, Bing or Baidu.
+- Tabs of the same website stay in a group, and Undo brings back a tab you closed by accident.
+- Settings that save data and battery, and websites that open in their own window like an app.

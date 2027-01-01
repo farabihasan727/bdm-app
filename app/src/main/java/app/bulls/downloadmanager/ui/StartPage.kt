@@ -70,14 +70,14 @@ private class StartContent(val last: List<SavedPage>, val sites: List<StartSite>
  * most stands lowest, close to the thumb.
  */
 @Composable
-fun StartPage(tab: BrowserTab, onHistory: () -> Unit) {
+fun StartPage(tab: BrowserTab, /** What the floating bar covers at the lower end. */ covered: Dp, onHistory: () -> Unit) {
     // Nothing of the user's own pages shows up in an incognito tab.
     val content = if (tab.incognito) StartContent(emptyList(), StartSites.usual) else rememberContent() ?: return
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val height = maxHeight
         val columns = if (maxWidth >= 600.dp) 8 else 4
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min = height).padding(horizontal = 16.dp, vertical = 20.dp),
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min = height).padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 16.dp + covered),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { if (tab.incognito) IncognitoNote() else Bull() }
@@ -187,7 +187,7 @@ private fun SiteTile(site: StartSite, modifier: Modifier) {
 
 /** The site's own icon once it was visited, and its first letter before that. Nothing is fetched only for this picture. */
 @Composable
-private fun SitePicture(url: String, name: String, size: Dp) {
+internal fun SitePicture(url: String, name: String, size: Dp) {
     val colors = MaterialTheme.colorScheme
     val icon by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, url) { value = Graph.tabs.thumbnails.iconOf(url)?.asImageBitmap() }
     Box(Modifier.size(size).background(colors.surfaceContainerHigh, MaterialTheme.shapes.large), contentAlignment = Alignment.Center) {

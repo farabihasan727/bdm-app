@@ -13,8 +13,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -40,27 +41,27 @@ class AdBlocker(
     val ruleCount = MutableStateFlow(0)
     private val folder = File(context.filesDir, "filters")
 
+    /** The button and the automatic update must not write the same files together. */
+    private val updating = Mutex()
+
     fun start() {
         scope.launch { settings.flow.collect { config = it } }
         scope.launch {
             loadEngine()
-            val last = settings.flow.first().lastFilterUpdate
-            if (System.currentTimeMillis() - last > 4 * 24 * 60 * 60 * 1000L) {
-                try {
-                    update()
-                } catch (_: IOException) {
-                    // Offline. The built-in list keeps working and the next start tries again.
-                }
-                try {
-                    youTube.updateFromGitHub()
-                } catch (_: IOException) {
-                    // The script on the phone stays in use.
-                }
-            }
         }
     }
 
     private fun isOffFor(pageHost: String, isIncognito: Boolean) = !config.adBlock || !sites.of(isIncognito).blocksAds(pageHost)
+    /** The lists and the script for YouTube. AutoUpdate calls this. */
+    suspend fun updateAll() {
+        try {
+            youTube.updateFromGitHub()
+        } catch (_: IOException) {
+            // The script on the phone stays in use.
+        }
+        update()
+    }
+
 
     fun blocksPopups(pageHost: String, isIncognito: Boolean): Boolean = config.blockPopups && !sites.of(isIncognito).isCompatible(pageHost)
 
@@ -89,7 +90,7 @@ class AdBlocker(
         return filter.await(START_MILLISECONDS).shouldBlock(url, host, pageHost, FilterEngine.guessType(url, accept))
     }
 
-    suspend fun update() {
+    suspend fun update() = updating.withLock {
         withContext(Dispatchers.IO) {
             folder.mkdirs()
             LISTS.forEach { (name, url) ->

@@ -34,7 +34,7 @@ android {
         // Every cloud build gets a higher number, so a new APK installs over the old one. It starts at 1000, above the
         // builds of the earlier private repository.
         versionCode = 1000 + (System.getenv("GITHUB_RUN_NUMBER") ?: "0").toInt()
-        versionName = "3.3.${System.getenv("GITHUB_RUN_NUMBER") ?: "0"}"
+        versionName = "3.5.${System.getenv("GITHUB_RUN_NUMBER") ?: "0"}"
         buildConfigField("String", "SCRIPT_KEY", "\"$scriptKey\"")
         buildConfigField("String", "REPOSITORY", "\"$repository\"")
     }
@@ -189,4 +189,6 @@ dependencies {
     // Speech to text. It is on no Maven server, so tools/build-apk.sh downloads it and checks it before the build.
     implementation(files("libs/sherpa-onnx.aar"))
     testImplementation(libs.junit)
+    // On the phone it is a part of Android. On a computer that part is empty.
+    testImplementation(libs.org.json)
 }

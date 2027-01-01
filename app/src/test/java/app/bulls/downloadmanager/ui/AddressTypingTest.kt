@@ -37,4 +37,18 @@ class AddressTypingTest {
         typing.change(TextFieldValue(name))
         assertEquals(name, typing.value.text)
     }
+
+    @Test fun `the link of the page is no search, and moving the cursor in it neither`() {
+        assertEquals("", typing.filter)
+        typing.change(TextFieldValue(url, TextRange(4)))
+        assertEquals("", typing.filter)
+        typing.change(TextFieldValue("bull", TextRange(4)))
+        assertEquals("bull", typing.filter)
+    }
+
+    @Test fun `a search can be taken over for more words`() {
+        typing.refine("bull")
+        assertEquals(TextFieldValue("bull ", TextRange(5)), typing.value)
+        assertEquals("bull ", typing.filter)
+    }
 }

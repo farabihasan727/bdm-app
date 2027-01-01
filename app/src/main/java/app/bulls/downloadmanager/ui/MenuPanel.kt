@@ -40,6 +40,7 @@ import app.bulls.downloadmanager.R
 import app.bulls.downloadmanager.browser.BrowserTab
 import app.bulls.downloadmanager.browser.PageSearch
 import app.bulls.downloadmanager.browser.TranslateProxy
+import app.bulls.downloadmanager.data.BarItem
 import app.bulls.downloadmanager.data.Bookmark
 import app.bulls.downloadmanager.data.GestureAction
 import app.bulls.downloadmanager.util.Room
@@ -47,16 +48,16 @@ import kotlinx.coroutines.launch
 
 internal class Tool(val label: String, val icon: Int, val isOn: Boolean = false, val badge: Int = 0, val use: () -> Unit)
 
-/** What can be done with the open page, as buttons with their names. Everything else is in the side menu. */
+/** What can be done with the open page, as buttons with their names, unless the bar has a button for it. Everything else is in the side menu. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MenuPanel(tab: BrowserTab, hasPageTools: Boolean, activeDownloads: Int, hasSideMenu: Boolean, onAct: (GestureAction) -> Unit, onMedia: () -> Unit, onAddApp: () -> Unit, onPageTools: () -> Unit, onSettings: () -> Unit, onDrawer: () -> Unit, close: () -> Unit) {
+fun MenuPanel(tab: BrowserTab, hasPageTools: Boolean, activeDownloads: Int, bar: List<BarItem>, onAct: (GestureAction) -> Unit, onMedia: () -> Unit, onAddApp: () -> Unit, onPageTools: () -> Unit, onDrawer: () -> Unit, close: () -> Unit) {
     val tabs = Graph.tabs
     val dao = Graph.database.browser()
     val bookmarks by remember { dao.bookmarks() }.collectAsState(initial = emptyList())
     val saving by Graph.saving.state.collectAsState()
     val isSaved = bookmarks.any { it.url == tab.url }
-    val page = if (tab.url.isEmpty()) emptyList() else buildList {
+    val page = buildList {
         if (tab.media.isNotEmpty() || tab.pageSearch is PageSearch.Found) add(Tool("Download from page", R.drawable.ic_download, use = onMedia))
         add(Tool(if (isSaved) "Bookmarked" else "Bookmark", if (isSaved) R.drawable.ic_star_filled else R.drawable.ic_star, isSaved) {
             val mark = Bookmark(url = tab.url, title = tab.title.ifEmpty { tab.url })
@@ -65,27 +66,18 @@ fun MenuPanel(tab: BrowserTab, hasPageTools: Boolean, activeDownloads: Int, hasS
             if (saved != null) Graph.undo.offer("Bookmark removed") { dao.addBookmark(saved) } else Graph.undo.offer("Bookmark saved") { dao.removeBookmark(mark.url) }
         })
         if (saving.data?.noPictures == true && !tab.wantsPictures) add(Tool("Show pictures", R.drawable.ic_photo) { tabs.showPictures(tab) })
-        add(Tool("Share", R.drawable.ic_share) { onAct(GestureAction.SHARE) })
-        add(Tool("Find in page", R.drawable.ic_search) { onAct(GestureAction.FIND) })
-        if (!tab.incognito) add(Tool("Screenshot", R.drawable.ic_screenshot) { onAct(GestureAction.SCREENSHOT) })
-        add(Tool("Reload", R.drawable.ic_refresh) { onAct(GestureAction.RELOAD) })
+        if (BarItem.SHARE !in bar) add(Tool("Share", R.drawable.ic_share) { onAct(GestureAction.SHARE) })
+        if (BarItem.FIND !in bar) add(Tool("Find in page", R.drawable.ic_search) { onAct(GestureAction.FIND) })
+        if (!tab.incognito && BarItem.SCREENSHOT !in bar) add(Tool("Screenshot", R.drawable.ic_screenshot) { onAct(GestureAction.SCREENSHOT) })
         if (!tab.incognito && tab.webView != null && tab.problem == null) add(Tool("Add to home", R.drawable.ic_web_app, use = onAddApp))
-        add(Tool("Reading mode", R.drawable.ic_book, tab.reader != null) { onAct(GestureAction.READER) })
+        if (BarItem.READER !in bar) add(Tool("Reading mode", R.drawable.ic_book, tab.reader != null) { onAct(GestureAction.READER) })
         val isTranslated = TranslateProxy.isTranslated(tab.url)
         add(Tool(if (isTranslated) "Show original" else "To Bangla", R.drawable.ic_translate, isTranslated) { if (isTranslated) tabs.showOriginal(tab) else tabs.translatePage(tab) })
-        add(Tool("Immersive", R.drawable.ic_fullscreen) { onAct(GestureAction.IMMERSIVE) })
         add(Tool("Desktop site", R.drawable.ic_desktop, tab.desktopMode) { tabs.setDesktopMode(tab, !tab.desktopMode) })
         if (hasPageTools) add(Tool("Page tools", R.drawable.ic_code, use = onPageTools))
-        add(Tool("This site", R.drawable.ic_tune, !Graph.sites.of(tab.incognito).isUsual(tab.pageHost)) { onAct(GestureAction.SITE) })
+        // Only if the bar has no button for it.
+        if (BarItem.MENU !in bar) add(Tool("Side menu", R.drawable.ic_menu, badge = activeDownloads, use = onDrawer))
     }
-    val browser = buildList {
-        add(if (tab.incognito) Tool("Exit incognito", R.drawable.ic_exit) { tabs.exitIncognito() } else Tool("Incognito tab", R.drawable.ic_incognito) { onAct(GestureAction.INCOGNITO) })
-        add(Tool("Downloads", R.drawable.ic_download, badge = activeDownloads) { onAct(GestureAction.DOWNLOADS) })
-        add(Tool("Settings", R.drawable.ic_settings, use = onSettings))
-        // The side menu only if the bar has no button for it.
-        add(if (hasSideMenu) Tool("Bookmarks", R.drawable.ic_star) { onAct(GestureAction.BOOKMARKS) } else Tool("Side menu", R.drawable.ic_menu, use = onDrawer))
-    }
-
     DockTheme(tab.incognito) {
         ModalBottomSheet(
             onDismissRequest = close,
@@ -94,12 +86,8 @@ fun MenuPanel(tab: BrowserTab, hasPageTools: Boolean, activeDownloads: Int, hasS
             contentColor = MaterialTheme.colorScheme.onSurface,
         ) {
             Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, bottom = 16.dp)) {
-                if (page.isNotEmpty()) {
-                    Text(tab.title.ifBlank { tab.pageHost }, Modifier.padding(start = 8.dp, end = 8.dp, bottom = 8.dp), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Tools(page, page + browser, close)
-                    HorizontalDivider(Modifier.padding(horizontal = 8.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                }
-                Tools(browser, page + browser, close)
+                Text(tab.title.ifBlank { tab.pageHost }, Modifier.padding(start = 8.dp, end = 8.dp, bottom = 8.dp), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Tools(page, close)
             }
         }
     }

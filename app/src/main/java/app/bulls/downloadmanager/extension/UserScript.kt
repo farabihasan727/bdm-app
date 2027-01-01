@@ -23,7 +23,13 @@ data class UserScript(
     /** Abilities it asks for that this browser does not have. */
     val missing: List<String>,
     val code: String,
+    /** The store page of an add-on. Empty for a script. */
+    val source: String = "",
+    /** What the user should know before adding it. */
+    val notes: List<String> = emptyList(),
 ) {
+    val isAddOn: Boolean get() = source.isNotEmpty()
+
     /** The same question as gm.js asks in the page. */
     fun isFor(address: String): Boolean {
         val page = address.substringBefore('#')
@@ -37,6 +43,10 @@ data class UserScript(
     }
 
     companion object {
+        /** Lines that only this browser writes. */
+        internal const val SOURCE = "bulls-source"
+        internal const val NOTE = "bulls-note"
+
         private val BLOCK = Regex("""//[ \t]*==UserScript==(.*?)//[ \t]*==/UserScript==""", RegexOption.DOT_MATCHES_ALL)
         private val LINE = Regex("""^//[ \t]*@(\S+)[ \t]*(.*)$""")
         private val MATCH = Regex("""^(\*|https?)://(\*|(?:\*\.)?[^/*]+)(/.*)$""")
@@ -70,6 +80,8 @@ data class UserScript(
                 // "GM.getValue" is the newer name of "GM_getValue".
                 missing = all("grant").filter { it.replaceFirst("GM.", "GM_") !in KNOWN && !it.startsWith("window.") }.distinct(),
                 code = code,
+                source = one(SOURCE),
+                notes = all(NOTE),
             )
         }
 
@@ -84,6 +96,17 @@ data class UserScript(
             }
             val port = if (':' in host) "" else "(?::\\d+)?"
             return "^" + (if (scheme == "*") "https?" else scheme) + "://" + site + port + path.split("*").joinToString(".*", transform = ::escape) + "$"
+        }
+
+        /** The sites for which the page engine has to keep a program ready. "*" when that cannot be told from [places]. */
+        fun originsOf(places: List<String>): Set<String> {
+            val all = places.flatMap { place ->
+                val (scheme, host) = MATCH.find(place)?.destructured ?: return setOf("*")
+                if (host == "*") return setOf("*")
+                val hosts = if (host.startsWith("*.")) listOf(host, host.drop(2)) else listOf(host)
+                (if (scheme == "*") listOf("http", "https") else listOf(scheme)).flatMap { way -> hosts.map { "$way://$it" } }
+            }
+            return all.toSet().ifEmpty { setOf("*") }
         }
 
         /** The older and looser form, which may also be a regular expression between slashes. */
