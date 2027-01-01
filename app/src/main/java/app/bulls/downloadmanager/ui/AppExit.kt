@@ -6,8 +6,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -72,7 +70,7 @@ fun ExitDialog(count: Int, close: () -> Unit) {
                     },
                     modifier = Modifier.fillMaxWidth(),
                     enabled = !pausing,
-                ) { Text("Keep in Background") }
+                ) { Text("Keep in background") }
             }
         },
         confirmButton = {},

@@ -9,7 +9,7 @@ official="${GITHUB_REPOSITORY_OWNER:-}"
 
 # Phones accept an update only when it has the same signature as the installed app. This is its public fingerprint.
 fingerprint=ec7b13d588ca1d4b36ccbd5fcbb0dbe9af999d26f81e049914acd2eb3fdbce4b
-version="3.4.${GITHUB_RUN_NUMBER:-0}"
+version="3.5.${GITHUB_RUN_NUMBER:-0}"
 phone=app/build/outputs/apk/release
 
 report() {
@@ -151,6 +151,6 @@ if [ -n "${GITHUB_RUN_NUMBER:-}" ]; then
   # Versions up to 3.0 read only the first 64 KB.
   [ "$(stat -c %s apk/update.json)" -lt 60000 ] || stop "update.json is too long. Shorten CHANGELOG.md"
   gh release create "v$version" apk/*.apk apk/update.json --repo "$GITHUB_REPOSITORY" --target "$(git rev-parse HEAD)" \
-    --title "BULL DOWNLOAD MANAGER $version" --notes-file notes.md --latest || stop "The release could not be created"
+    --title "Bull Browser Beta $version" --notes-file notes.md --latest || stop "The release could not be created"
   echo "## Version $version is ready on the Releases page" >> "$summary"
 fi

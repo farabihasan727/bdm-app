@@ -62,6 +62,6 @@ class ShareAndClipboardHandler(private val context: Context) {
 
     companion object {
         /** Marks text that this app copied itself. */
-        const val OWN_LABEL = "BULL DOWNLOAD MANAGER"
+        const val OWN_LABEL = "Bull Browser"
     }
 }

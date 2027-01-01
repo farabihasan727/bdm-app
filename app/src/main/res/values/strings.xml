@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Under the icon on the home screen, and wherever Android itself names the app. -->
-    <string name="launcher_name">BDM</string>
-    <string name="app_name">BULL DOWNLOAD MANAGER</string>
-    <string name="share_label">BULL DOWNLOAD MANAGER</string>
+    <string name="launcher_name">Bull Browser Beta</string>
+    <string name="app_name">Bull Browser Beta</string>
+    <string name="share_label">Bull Browser Beta</string>
 </resources>

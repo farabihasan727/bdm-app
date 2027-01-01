@@ -11,37 +11,32 @@ import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ContentTransform
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.consumeWindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.imeAnimationTarget
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalNavigationDrawer
@@ -50,7 +45,6 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
@@ -66,23 +60,20 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
 import app.bulls.downloadmanager.Graph
 import app.bulls.downloadmanager.R
+import app.bulls.downloadmanager.browser.PageTheme
 import app.bulls.downloadmanager.data.AppSettings
 import app.bulls.downloadmanager.data.DownloadTask
+import app.bulls.downloadmanager.data.GestureAction
 import app.bulls.downloadmanager.download.TypeFilter
 import app.bulls.downloadmanager.extractor.DownloadRequest
 import app.bulls.downloadmanager.util.AppSharing
@@ -90,8 +81,9 @@ import app.bulls.downloadmanager.util.hostOf
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
-/** The screens of the app. Settings and the tab switcher are not in the bottom bar: the browser opens them. */
+/** The screens of the app. The browser is the first one and opens all others. */
 enum class Section(val label: String, @DrawableRes val icon: Int) {
     BROWSER("Browser", R.drawable.ic_globe),
     LINK("Link", R.drawable.ic_link),
@@ -99,9 +91,8 @@ enum class Section(val label: String, @DrawableRes val icon: Int) {
     SETTINGS("Settings", R.drawable.ic_settings),
     TABS("Tabs", R.drawable.ic_globe);
 
-    companion object {
-        val inBottomBar = listOf(BROWSER, LINK, DOWNLOADS)
-    }
+    /** Whether the small player may stand at the lower edge. */
+    val hasPlayer: Boolean get() = this == BROWSER || this == LINK || this == DOWNLOADS
 }
 
 /** Tells the activity whether a video may float over other apps, and its shape. */
@@ -141,8 +132,11 @@ fun BullsRoot(
     }
     val browserInFront = section == Section.BROWSER && (player.item == null || (player.isListening && !player.isExpanded)) && !Graph.vaultLock.isOpen && !Graph.passwordLock.isOpen
     LaunchedEffect(browserInFront) { tabs.setBrowserInFront(browserInFront) }
+    val isDark = isDark(Graph.lookEditor.current(settings.look).mode)
+    LaunchedEffect(settings.developer) { tabs.setDeveloper(settings.developer) }
+    LaunchedEffect(isDark, settings.pageMode) { tabs.setPageTheme(PageTheme.of(settings.pageMode, isDark)) }
 
-    BullsTheme(settings.theme, incognito) {
+    BullsTheme(Graph.lookEditor.current(settings.look), incognito) {
         // Private sound that goes on outside the vault shows no name, so there is nothing to hide.
         val vaultOpen = Graph.vaultLock.isOpen || (player.item?.isSecret == true && !player.isListening)
         SecureWindow(vaultOpen || Graph.passwordLock.isOpen || (incognito && settings.blockIncognitoScreenshots))
@@ -165,18 +159,36 @@ fun BullsRoot(
         val closed = tabs.closedTab
         LaunchedEffect(closed) {
             if (closed != null) {
-                val answer = snackbar.showSnackbar("Tab closed", "Undo", duration = SnackbarDuration.Short)
+                val answer = snackbar.offerUndo(if (closed.items.size == 1) "Tab closed" else "${closed.items.size} tabs closed")
                 if (answer == SnackbarResult.ActionPerformed) tabs.undoClose() else tabs.forgetClosed(closed)
+            }
+        }
+        val undo = Graph.undo.offered
+        LaunchedEffect(undo) {
+            if (undo != null) {
+                val answer = snackbar.offerUndo(undo.text)
+                if (answer == SnackbarResult.ActionPerformed) undo.undo()
+                Graph.undo.isOver(undo)
             }
         }
         var askBattery by remember { mutableStateOf(false) }
         // Only the number: this screen must not be drawn again for every step of a running download.
         val activeCount by remember { Graph.downloads.active.map { it.size }.distinctUntilChanged() }.collectAsState(initial = 0)
+        // With a way to go there at once, because the downloads are not a tab of their own any more.
+        var added by remember { mutableStateOf<String?>(null) }
+        LaunchedEffect(added) {
+            val text = added
+            if (text != null) {
+                val answer = snackbar.showSnackbar(text, "Show", duration = SnackbarDuration.Short)
+                added = null
+                if (answer == SnackbarResult.ActionPerformed) onSection(Section.DOWNLOADS)
+            }
+        }
         val add: (List<DownloadTask>) -> Unit = { list ->
             askPermission()
             Graph.downloads.addAll(list)
             if (!settings.batteryAsked && !Graph.device.mayRunFreely) askBattery = true
-            tabs.message = if (list.size == 1) "Added to Downloads" else "${list.size} videos added to Downloads"
+            added = if (list.size == 1) "Added to Downloads" else "${list.size} videos added to Downloads"
         }
 
         // Every single download passes through one question. While a link is being refreshed, the choice is its answer.
@@ -254,57 +266,73 @@ fun BullsRoot(
         val showsMini = player.isListening && !(section == Section.BROWSER && tabs.current?.reader != null)
         val miniHeight = if (showsMini) miniPlayerHeight() else 0.dp
         val closeDrawer: () -> Unit = { scope.launch { drawer.close() } }
+        val controls = Graph.controlsEditor.current(settings.controls)
+        // Something the browser shall do. It comes from the side menu.
+        var wish by remember { mutableStateOf<GestureAction?>(null) }
+        val barColor = barColors(incognito).surfaceContainer
+        val pageColor = MaterialTheme.colorScheme.background
+        val barInFront = section == Section.BROWSER && browserInFront && !showAbout
+        LaunchedEffect(pageColor, barColor, barInFront, controls.addressAtBottom, tabs.current?.paper, tabs.current?.url?.isEmpty()) {
+            // The symbols of the phone stand on the bar, which can be dark while the rest of the app is light.
+            val window = activity?.window ?: return@LaunchedEffect
+            WindowCompat.getInsetsController(window, window.decorView).apply {
+                isAppearanceLightNavigationBars = needsDarkSymbols(if (barInFront && controls.addressAtBottom && tabs.current?.url?.isEmpty() == false) tabs.current?.paper?.takeIf { it != 0 }?.let(::Color) ?: pageColor else pageColor)
+                isAppearanceLightStatusBars = needsDarkSymbols(if (barInFront && !controls.addressAtBottom) barColor else pageColor)
+            }
+        }
+        val shareIt: () -> Unit = {
+            tabs.message = "Preparing the app"
+            scope.launch { shareApp(context) }
+        }
+        val openPlace: (MenuPlace) -> Unit = { place ->
+            closeDrawer()
+            val inBrowser: (GestureAction) -> Unit = {
+                wish = it
+                onSection(Section.BROWSER)
+            }
+            when (place) {
+                MenuPlace.INCOGNITO -> inBrowser(GestureAction.INCOGNITO)
+                MenuPlace.BOOKMARKS -> inBrowser(GestureAction.BOOKMARKS)
+                MenuPlace.HISTORY -> inBrowser(GestureAction.HISTORY)
+                MenuPlace.WEB_APPS -> inBrowser(GestureAction.WEB_APPS)
+                MenuPlace.DOWNLOADS -> onSection(Section.DOWNLOADS)
+                MenuPlace.PASSWORDS -> Graph.passwordLock.open()
+                MenuPlace.VAULT -> Graph.vaultLock.open()
+                MenuPlace.SETTINGS -> onSection(Section.SETTINGS)
+                MenuPlace.UPDATE -> openUpdate()
+                MenuPlace.EXIT -> if (activeCount > 0) askExit = true else leaveApp(activity)
+            }
+        }
 
         ModalNavigationDrawer(
             drawerContent = {
-                AppDrawer(
-                    settings,
-                    filter,
-                    onFilter = {
-                        filter = it
-                        closeDrawer()
-                        onSection(Section.DOWNLOADS)
-                    },
-                    onShare = {
-                        closeDrawer()
-                        tabs.message = "Preparing BDM.apk"
-                        scope.launch { shareApp(context) }
-                    },
-                    onPasswords = {
-                        closeDrawer()
-                        Graph.passwordLock.open()
-                    },
-                    newVersion = Graph.updater.found?.version,
-                    onUpdate = {
-                        closeDrawer()
-                        openUpdate()
-                    },
-                    onAbout = {
-                        closeDrawer()
-                        showAbout = true
-                    },
-                    onExit = {
-                        closeDrawer()
-                        if (activeCount > 0) askExit = true else leaveApp(activity)
-                    },
-                )
+                AppDrawer(activeCount, Graph.updater.found?.version, openPlace)
             },
             drawerState = drawer,
             // Only for closing. A swipe from the edge belongs to Android's Back gesture and to the web page.
             gesturesEnabled = drawer.isOpen,
         ) { Scaffold(
-            // The browser lays itself out behind the bottom bar, because that goes away while a page is scrolled.
-            snackbarHost = { SnackbarHost(snackbar) },
+            snackbarHost = {
+                // Above the address bar, which stays usable below a message.
+                SnackbarHost(snackbar, (if (section == Section.BROWSER && controls.addressAtBottom) Modifier.padding(bottom = barHeight(controls) * (1f - bars.hidden)) else Modifier).onSizeChanged { bars.message = it.height })
+            },
             bottomBar = {
-                if (section in Section.inBottomBar) Column {
-                    if (showsMini) MiniPlayer(Modifier.sinksIntoBottomBar(bars))
-                    SlimBottomBar(section, activeCount, onSection, Modifier.leavesDownwards(bars))
+                val hasMini = showsMini && section.hasPlayer
+                if (hasMini || section == Section.BROWSER) {
+                    Column {
+                        if (hasMini) MiniPlayer(Modifier)
+                        // Behind the phone's own navigation it is one piece with what stands above it.
+                        val strip = if (hasMini) MaterialTheme.colorScheme.surfaceContainerHigh else if (section == Section.BROWSER && controls.addressAtBottom && !hasNavigationButtons()) Color.Transparent else pageColor
+                        Spacer(Modifier.fillMaxWidth().background(strip).windowInsetsBottomHeight(WindowInsets.navigationBars))
+                    }
                 }
             },
         ) { padding ->
             val direction = LocalLayoutDirection.current
             val bottom = padding.calculateBottomPadding()
             val around = PaddingValues(padding.calculateStartPadding(direction), padding.calculateTopPadding(), padding.calculateEndPadding(direction), 0.dp)
+            // A bar at the top reaches behind the clock.
+            if (section == Section.BROWSER && !controls.addressAtBottom) Spacer(Modifier.fillMaxWidth().height(padding.calculateTopPadding()).background(barColor))
             Box(Modifier.fillMaxSize().padding(around).consumeWindowInsets(padding)) {
                 AnimatedContent(
                     targetState = section,
@@ -314,9 +342,11 @@ fun BullsRoot(
                 ) { shown -> if (shown == Section.BROWSER) {
                     BrowserScreen(
                         settings,
+                        controls,
                         bars,
                         bottom,
                         miniHeight,
+                        activeDownloads = activeCount,
                         onDownload = ask,
                         onBatch = add,
                         onTabs = {
@@ -325,15 +355,20 @@ fun BullsRoot(
                             incognitoList = tabs.current?.incognito == true
                             onSection(Section.TABS)
                         },
-                        onSettings = { onSection(Section.SETTINGS) },
+                        onDownloads = { onSection(Section.DOWNLOADS) },
                         onDrawer = { scope.launch { drawer.open() } },
+                        asked = wish,
+                        onAsked = { wish = null },
                     )
                 } else Box(Modifier.fillMaxSize().padding(bottom = bottom).windowInsetsPadding(WindowInsets.imeAnimationTarget)) { when (shown) {
                     Section.BROWSER -> Unit
-                    Section.LINK -> LinkScreen(ask)
-                    Section.DOWNLOADS -> DownloadsScreen(settings, filter, { filter = it }, askPermission, ask)
-                    Section.SETTINGS -> SettingsScreen(settings) { onSection(Section.BROWSER) }
-                    Section.TABS -> TabSwitcher(incognitoList, { incognitoList = it }) { onSection(Section.BROWSER) }
+                    Section.LINK -> LinkScreen({ onSection(Section.DOWNLOADS) }, ask)
+                    Section.DOWNLOADS -> DownloadsScreen(settings, filter, { filter = it }, askPermission, onBack = { onSection(Section.BROWSER) }, onLink = { onSection(Section.LINK) }, onDownload = ask)
+                    Section.SETTINGS -> SettingsScreen(settings, { showAbout = true }, openUpdate, shareIt, { address ->
+                        onSection(Section.BROWSER)
+                        tabs.newTab(address)
+                    }) { onSection(Section.BROWSER) }
+                    Section.TABS -> TabSwitcher(incognitoList, settings.controls, { incognitoList = it }) { onSection(Section.BROWSER) }
                 } } }
             }
         } }
@@ -360,6 +395,7 @@ fun BullsRoot(
         asked?.let { request -> PreDownloadSheet(request, settings, { add(listOf(it)) }) { asked = null } }
         RefreshLinkDialogs { onSection(Section.BROWSER) }
         tabs.appLink?.let { AppLinkDialog(it) }
+        tabs.scriptOffer?.let { address -> ScriptInstallSheet(address) { tabs.scriptOffer = null } }
     }
 }
 
@@ -388,42 +424,9 @@ private fun AnimatedContentTransitionScope<Section>.sectionChange(): ContentTran
     return enter togetherWith exit using null
 }
 
-/** 52 dp high, plus only the space that the phone's own navigation needs. */
-@Composable
-private fun SlimBottomBar(section: Section, activeDownloads: Int, onSection: (Section) -> Unit, modifier: Modifier) {
-    Surface(modifier, color = MaterialTheme.colorScheme.surfaceContainer) {
-        Row(Modifier.fillMaxWidth().navigationBarsPadding().height(BOTTOM_BAR).selectableGroup()) {
-            Section.inBottomBar.forEach { item ->
-                val isSelected = item == section
-                val color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                val pill by animateFloatAsState(if (isSelected) 1f else 0f, tween(Motion.MEDIUM, easing = Motion.arrive), label = "pill")
-                val pillColor = MaterialTheme.colorScheme.secondaryContainer
-                Column(
-                    Modifier.weight(1f).fillMaxHeight().selectable(selected = isSelected, role = Role.Tab) { onSection(item) },
-                    verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    BadgedBox(badge = { if (item == Section.DOWNLOADS && activeDownloads > 0) Badge { Text("$activeDownloads") } }) {
-                        // Material's mark for the open section. It is only drawn, so nothing is measured again while it grows.
-                        Box(
-                            Modifier.size(width = 52.dp, height = 26.dp).drawBehind {
-                                val width = size.width * (0.5f + 0.5f * pill)
-                                drawRoundRect(
-                                    pillColor.copy(alpha = pill),
-                                    Offset((size.width - width) / 2, 0f),
-                                    Size(width, size.height),
-                                    CornerRadius(size.height / 2),
-                                )
-                            },
-                            contentAlignment = Alignment.Center,
-                        ) { AppIcon(item.icon, null, size = 20.dp, tint = if (isSelected) MaterialTheme.colorScheme.onSecondaryContainer else color) }
-                    }
-                    Text(item.label, color = color, style = MaterialTheme.typography.labelSmall, lineHeight = 14.sp, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
-                }
-            }
-        }
-    }
-}
+/** Longer than a usual message, because the user first has to notice the mistake. */
+private suspend fun SnackbarHostState.offerUndo(text: String): SnackbarResult =
+    withTimeoutOrNull(7_000) { showSnackbar(text, "Undo", duration = SnackbarDuration.Indefinite) } ?: SnackbarResult.Dismissed
 
 /** Hides private pages from screenshots and the recent-apps preview. */
 @Composable
@@ -445,7 +448,7 @@ private fun BatteryDialog(close: () -> Unit) {
     AlertDialog(
         onDismissRequest = finish,
         title = { Text("Keep downloading with the screen off?") },
-        text = { Text("Android cuts the internet of sleeping apps to save battery. Allow BULL DOWNLOAD MANAGER to keep running, so long downloads do not stop. It uses power only while something is downloading.") },
+        text = { Text("Android cuts the internet of sleeping apps to save battery. Allow Bull Browser Beta to keep running, so long downloads do not stop. It uses power only while something is downloading.") },
         confirmButton = {
             TextButton(onClick = {
                 finish()
@@ -465,8 +468,8 @@ fun openBatteryQuestion(context: Context) {
 }
 
 @Composable
-private fun AppLinkDialog(link: Uri) {
-    val tabs = Graph.tabs
+internal fun AppLinkDialog(link: Uri) {
+    val tabs = LocalTabs.current
     AlertDialog(
         onDismissRequest = { tabs.appLink = null },
         title = { Text("Open another app?") },

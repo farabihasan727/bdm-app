@@ -62,6 +62,9 @@ class BrowserTab(val id: Long, val incognito: Boolean, initialUrl: String, initi
     /** Empty means the start page. */
     var url by mutableStateOf(initialUrl)
     var title by mutableStateOf(initialTitle)
+
+    /** Only the start page, and nothing to go back to. */
+    val isEmpty: Boolean get() = url.isEmpty() && webView == null && savedState == null
     var progress by mutableIntStateOf(100)
 
     /** Why there is no page to show. Null when all is well. */
@@ -69,6 +72,9 @@ class BrowserTab(val id: Long, val incognito: Boolean, initialUrl: String, initi
     var canGoBack by mutableStateOf(false)
     var canGoForward by mutableStateOf(false)
     var desktopMode by mutableStateOf(false)
+
+    /** The user did not ask for it: it ends with the next address. */
+    var isDesktopForStore = false
     var blockedAds by mutableIntStateOf(0)
     var webView by mutableStateOf<BrowserWebView?>(null)
     var icon by mutableStateOf<Bitmap?>(null)
@@ -77,8 +83,17 @@ class BrowserTab(val id: Long, val incognito: Boolean, initialUrl: String, initi
     var reader by mutableStateOf<ReaderPage?>(null)
     var isPreparingReader by mutableStateOf(false)
 
+    /** True while the user changes the text of this page. */
+    var isEditing by mutableStateOf(false)
+
     /** Goes up with every page that begins to load. */
     var pageStarts by mutableIntStateOf(0)
+
+    /** The page has nothing to scroll. Then the bars may not lie over it, or what is below them could never be reached. */
+    var isShort by mutableStateOf(false)
+
+    /** The colour at the lower end of a short page, which goes on behind the bar. 0 as long as it is not known. */
+    var paper by mutableIntStateOf(0)
 
     /** True after the user pulled the page down, until it has loaded or failed. */
     var isRefreshing by mutableStateOf(false)
@@ -102,14 +117,29 @@ class BrowserTab(val id: Long, val incognito: Boolean, initialUrl: String, initi
     var isPlaying by mutableStateOf(false)
     var isWideVideo by mutableStateOf(true)
 
-    /** Read by WebView's network thread. */
-    @Volatile
-    var pageHost: String = ""
+    val played = PlayedPage()
+
+    /** Also read by WebView's network thread. The name of the site comes a moment after the address, and the screen must notice. */
+    var pageHost by mutableStateOf("")
 
     // Bookkeeping for TabManager.
     internal var player: JavaScriptReplyProxy? = null
     internal var youTubeScript: ScriptHandler? = null
     internal var widePageScript: ScriptHandler? = null
+    internal var copyScript: ScriptHandler? = null
+    internal var saverScript: ScriptHandler? = null
+    internal var extensionScripts: List<ScriptHandler> = emptyList()
+
+    /** Stays empty unless the page tools are on. */
+    val log = PageLog()
+
+    /** Set while the user looks for words in the page. */
+    var find by mutableStateOf<FindInPage?>(null)
+        internal set
+
+    /** The user wants the pictures of this page although the data saver leaves them out. */
+    var wantsPictures by mutableStateOf(false)
+        internal set
 
     /** The page that was translated, in case its address cannot be worked out from the translated one. */
     internal var untranslatedUrl = ""
@@ -139,12 +169,18 @@ class BrowserTab(val id: Long, val incognito: Boolean, initialUrl: String, initi
     internal val streamParts = HashSet<String>()
     internal var pageNumber = 0
     internal var searchJob: Job? = null
-    internal var searchedUrl = ""
+    /** The video that was read last, as PageReading calls it. */
+    internal var searchedName = ""
+    internal var searchedWhilePlaying = false
+    internal var waitsForPlayer = false
 }
 
 /** Web pages stop their video when the window is hidden. [keepPlaying] hides that from the page. */
 class BrowserWebView(context: Context) : WebView(context) {
     var keepPlaying = false
+
+    /** Of the page from its beginning to its end, in pixels of the screen. */
+    val wholeHeight: Int get() = computeVerticalScrollRange()
 
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(if (keepPlaying) View.VISIBLE else visibility)
@@ -172,13 +208,16 @@ class BrowserWebView(context: Context) : WebView(context) {
         margin = MARGIN * dp
     }
 
+    /** Whether everything is on the screen at once, if the page gets [height]. */
+    fun fitsInto(height: Int): Boolean = computeVerticalScrollRange() <= height + margin
+
     override fun onScrollChanged(left: Int, top: Int, oldLeft: Int, oldTop: Int) {
         super.onScrollChanged(left, top, oldLeft, oldTop)
         val bars = bars ?: return
         when (scroll.onScroll(top, top - oldTop, SystemClock.uptimeMillis())) {
             ScrollTracker.Wish.NOTHING -> Unit
             ScrollTracker.Wish.SHOW -> showBars(bars)
-            ScrollTracker.Wish.HIDE -> if (bars.gained == 0 && bars.mayHide && isLong(bars)) {
+            ScrollTracker.Wish.HIDE -> if (!bars.areAway && bars.mayHide && isLong(bars)) {
                 scroll.onBarsMove(SystemClock.uptimeMillis())
                 bars.hide()
             }
@@ -189,7 +228,7 @@ class BrowserWebView(context: Context) : WebView(context) {
         ScrollTracker.isLongEnough(computeVerticalScrollRange() - computeVerticalScrollExtent(), bars.gain, bars.gained, margin)
 
     private fun showBars(bars: PageBars) {
-        if (bars.gained == 0) return
+        if (!bars.areAway) return
         scroll.onBarsMove(SystemClock.uptimeMillis())
         bars.show()
     }
@@ -268,8 +307,10 @@ class BrowserWebView(context: Context) : WebView(context) {
     }
 }
 
-/** The tab the user closed last, kept for a moment so it can come back. */
-class ClosedTab(val tab: BrowserTab, val index: Int, val wasCurrent: Boolean, val picture: Bitmap?, val replacement: BrowserTab?)
+/** What the user closed together, kept so it can come back. [shown] was on the screen. */
+class ClosedTabs(val items: List<Item>, val shown: BrowserTab?, val replacement: BrowserTab?) {
+    class Item(val tab: BrowserTab, val index: Int, var picture: Bitmap?)
+}
 
 /** An address a page tried to open by itself. */
 data class BlockedPopup(val url: String, val incognito: Boolean)
@@ -306,4 +347,14 @@ sealed interface PageSearch {
 /** A file the page wants to download, or a link or picture the user held down. */
 data class PageDownload(val url: String, val fileName: String, val bytes: Long, val userAgent: String?)
 
-data class LongPress(val linkUrl: String?, val imageUrl: String?)
+data class LongPress(val linkUrl: String?, val imageUrl: String?) {
+    companion object {
+        /** [type] is one of the numbers of WebView.HitTestResult. Null for everything that has no menu. */
+        fun of(type: Int, address: String?): LongPress? = when {
+            address == null -> null
+            type == WebView.HitTestResult.SRC_ANCHOR_TYPE -> LongPress(address, null)
+            type == WebView.HitTestResult.IMAGE_TYPE || type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE -> LongPress(null, address)
+            else -> null
+        }
+    }
+}

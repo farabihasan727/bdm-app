@@ -12,13 +12,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -84,7 +81,7 @@ fun AboutScreen(checkUpdates: Boolean, onOpen: (String) -> Unit, onBack: () -> U
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Image(painterResource(R.drawable.logo), null, Modifier.size(56.dp))
                         Column {
-                            Text("BULL DOWNLOAD MANAGER", style = MaterialTheme.typography.titleMedium)
+                            Text("Bull Browser Beta", style = MaterialTheme.typography.titleMedium)
                             Text("Version ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall)
                         }
                     }
@@ -97,17 +94,7 @@ fun AboutScreen(checkUpdates: Boolean, onOpen: (String) -> Unit, onBack: () -> U
                         FilledTonalButton(onClick = { showLicence = true }) { Text("Read the licence") }
                     }
                     HorizontalDivider()
-                    Row(
-                        Modifier.fillMaxWidth().toggleable(checkUpdates, role = Role.Switch) { wanted -> Graph.scope.launch { Graph.settings.setCheckUpdates(wanted) } }.padding(vertical = 8.dp),
-                        Arrangement.spacedBy(16.dp),
-                        Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Look for new versions")
-                            Text("Asks GitHub once a day. Nothing is installed without you.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Switch(checkUpdates, null)
-                    }
+                    SwitchSetting("Look for new versions", "Asks GitHub once a day. Nothing is installed without you.", checkUpdates) { wanted -> Graph.scope.launch { Graph.settings.setCheckUpdates(wanted) } }
                     HorizontalDivider()
                     Text("Your data", style = MaterialTheme.typography.titleMedium)
                     Text("There is no account, no advertising and no tracking. Your downloads, vault, passwords and history stay on this phone. The app talks to the websites you open, to the search engine and DNS you chose, and to GitHub, EasyList and Hugging Face for updates and AI models. Translate to Bangla opens the page through Google Translate, so Google sees that page.")

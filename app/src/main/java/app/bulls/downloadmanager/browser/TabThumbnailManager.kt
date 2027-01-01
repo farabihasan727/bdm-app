@@ -109,14 +109,18 @@ class TabThumbnailManager(cacheDir: File, private val scope: CoroutineScope) {
     suspend fun loadIcon(tab: BrowserTab): Bitmap? =
         tab.icon ?: if (tab.incognito || tab.url.isEmpty()) null else read(iconFile(tab.url), Bitmap.Config.ARGB_8888)
 
+    /** For the start page. Null before the first visit. */
+    suspend fun iconOf(url: String): Bitmap? = read(iconFile(url), Bitmap.Config.ARGB_8888)
+
     /** Forgets the picture of a closed tab. Its file goes with the next [deleteAllExcept]. */
     fun forget(tab: BrowserTab) {
         memory.remove(tab.id)
     }
 
-    /** Deletes the files of every page that is not open any more. */
-    suspend fun deleteAllExcept(openUrls: List<String>) = withContext(Dispatchers.IO) {
+    /** Deletes the pictures of pages that are not open any more. The small icons of [knownUrls] stay for the start page. */
+    suspend fun deleteAllExcept(openUrls: List<String>, knownUrls: List<String>) = withContext(Dispatchers.IO) {
         val keep = openUrls.filter { it.isNotEmpty() }.flatMapTo(HashSet()) { listOf(pageFile(it).name, iconFile(it).name) }
+        knownUrls.distinctBy(::hostOf).mapTo(keep) { iconFile(it).name }
         disk.withLock { folder.listFiles().orEmpty().filter { it.name !in keep }.forEach { it.delete() } }
     }
 

@@ -27,16 +27,16 @@ class LinkTaskBuilder(private val info: MediaInfo, private val cookies: String?,
 
     fun video(option: VideoOption) = build(option.formatSpec, option.container, option.bytes, 0)
 
-    fun audio(format: String, kbps: Int) = build(if (format == "m4a") "ba[ext=m4a]/ba/b" else "ba/b", format, -1, kbps)
+    fun sound(option: SoundOption) = build(option.formatSpec, option.container, option.bytes, if (option.isOriginal) 0 else option.kbps, isSound = true)
 
-    private fun build(formatSpec: String, container: String, bytes: Long, kbps: Int) = DownloadTask(
+    private fun build(formatSpec: String, container: String, bytes: Long, kbps: Int, isSound: Boolean = false) = DownloadTask(
         url = info.pageUrl,
         title = info.title,
         fileName = "${info.title}.$container",
         engine = EngineKind.YTDLP,
         formatSpec = formatSpec,
         container = container,
-        audioOnly = kbps > 0,
+        audioOnly = isSound,
         audioKbps = kbps,
         playlistItem = info.playlistItem,
         totalBytes = bytes,

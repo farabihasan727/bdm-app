@@ -1,5 +1,12 @@
 package app.bulls.downloadmanager.util
 
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.channels.awaitClose
+import androidx.core.content.ContextCompat
+import android.content.IntentFilter
+import android.content.BroadcastReceiver
 import android.annotation.SuppressLint
 import android.app.ActivityManager
 import android.content.Context
@@ -58,6 +65,18 @@ class DeviceState(private val context: Context) {
     }
 
     val savesPower: Boolean get() = power.isPowerSaveMode
+
+    /** The same, and it says when that changes. */
+    val powerSaving: Flow<Boolean> = callbackFlow {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                trySend(savesPower)
+            }
+        }
+        ContextCompat.registerReceiver(context, receiver, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
+        trySend(savesPower)
+        awaitClose { context.unregisterReceiver(receiver) }
+    }.distinctUntilChanged()
 
     /**
      * How often one download may report its progress. Everything on the screen follows from these reports, never from

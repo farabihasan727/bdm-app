@@ -7,6 +7,7 @@ import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.PersistableBundle
 import android.provider.Settings
@@ -30,22 +31,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -63,13 +58,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.datastore.preferences.core.edit
 import app.bulls.downloadmanager.Graph
 import app.bulls.downloadmanager.R
 import app.bulls.downloadmanager.data.AppSettings
@@ -94,7 +89,7 @@ fun PasswordScreen(settings: AppSettings) {
         Column(Modifier.fillMaxSize().safeDrawingPadding()) {
             Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 AppIconButton(R.drawable.ic_back, "Close password manager") { lock.close() }
-                Text("Password Manager", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                Text("Passwords", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
             }
             if (lock.isUnlocked) Unlocked(settings) else PinPage(R.drawable.ic_key) { OwnerQuestion() }
         }
@@ -189,10 +184,7 @@ private fun VaultPinQuestion(onOpen: () -> Unit) {
 @Composable
 private fun Unlocked(settings: AppSettings) {
     var tab by remember { mutableIntStateOf(0) }
-    PrimaryTabRow(tab) {
-        Tab(tab == 0, { tab = 0 }, text = { Text("Passwords") })
-        Tab(tab == 1, { tab = 1 }, text = { Text("Options") })
-    }
+    WordTabs(listOf("Passwords", "Options"), tab) { tab = it }
     if (tab == 0) LoginList() else LoginOptions(settings)
 }
 
@@ -470,16 +462,5 @@ private fun LoginOptions(settings: AppSettings) {
 }
 
 @Composable
-private fun OptionRow(title: String, note: String, isOn: Boolean, onChange: (Boolean) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().toggleable(isOn, role = Role.Switch, onValueChange = onChange).padding(horizontal = 16.dp, vertical = 12.dp),
-        Arrangement.spacedBy(12.dp),
-        Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Switch(isOn, onCheckedChange = null)
-    }
-}
+private fun OptionRow(title: String, note: String, isOn: Boolean, onChange: (Boolean) -> Unit) =
+    Box(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) { SwitchSetting(title, note, isOn, onChange = onChange) }

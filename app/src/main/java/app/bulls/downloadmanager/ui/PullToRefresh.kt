@@ -10,13 +10,11 @@ import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
-import app.bulls.downloadmanager.Graph
 import app.bulls.downloadmanager.browser.BrowserTab
 import app.bulls.downloadmanager.browser.PullListener
 import kotlinx.coroutines.CoroutineScope
@@ -28,12 +26,12 @@ import kotlinx.coroutines.launch
  */
 @Composable
 fun RefreshablePage(tab: BrowserTab, content: @Composable BoxScope.() -> Unit) {
-    val tabs = Graph.tabs
+    val tabs = LocalTabs.current
     val state = rememberPullToRefreshState()
     val scope = rememberCoroutineScope()
     val haptics = rememberHaptics()
     val reach = with(LocalDensity.current) { PullToRefreshDefaults.PositionalThreshold.toPx() }
-    val isAllowed = rememberUpdatedState(tab.url.isNotEmpty() && tab.reader == null && !tab.isPreparingReader && tab.problem == null && tabs.fullscreenView == null)
+    val isAllowed = rememberUpdatedState(tab.url.isNotEmpty() && !tab.isEditing && tab.reader == null && !tab.isPreparingReader && tab.problem == null && tabs.fullscreenView == null)
     val view = tab.webView
 
     DisposableEffect(view, reach) {

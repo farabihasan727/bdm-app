@@ -12,7 +12,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -90,13 +89,13 @@ fun BatchSheet(tab: BrowserTab, settings: AppSettings, onDownload: (List<Downloa
     val selected = videos.filter { unchecked[it.id] != true }
 
     ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Text("Detected Videos (${videos.size})", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.titleLarge)
+        Text("Videos found (${videos.size})", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.titleLarge)
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             val all = selected.size == videos.size
-            TextButton(onClick = { videos.forEach { unchecked[it.id] = all } }) { Text(if (all) "Deselect All" else "Select All") }
+            TextButton(onClick = { videos.forEach { unchecked[it.id] = all } }) { Text(if (all) "Select none" else "Select all") }
             Box(Modifier.weight(1f))
             QualityMenu(
-                label = "Set Quality for All",
+                label = "Quality for all",
                 options = listOf(0 to "Best available") + BatchBuilder.COMMON_QUALITIES.map { it to "Up to ${it}p" },
             ) {
                 qualityForAll = it
@@ -146,7 +145,7 @@ fun BatchSheet(tab: BrowserTab, settings: AppSettings, onDownload: (List<Downloa
                 },
                 enabled = selected.isNotEmpty() && !tooBig,
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text("Download Selected (${selected.size})") }
+            ) { Text("Download selected (${selected.size})") }
         }
     }
 

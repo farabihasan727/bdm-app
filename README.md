@@ -50,6 +50,11 @@ Upload a new `BDM.zip`. The workflow puts its files into the repository, builds 
 
 Do not delete old releases: GitHub forgets their download numbers, and the total on the website becomes smaller.
 
+## Who made it
+
+- **[farabihasan727](https://github.com/farabihasan727)**: the original app, BULL DOWNLOAD MANAGER.
+- **Akayed Md. Mazharul Islam**: the idea and direction of the redesign into Bull Browser. This covers the new name, the glossy bar at the bottom with its own look settings, the start page and side menu, tab groups, gestures people can build themselves, web apps, controls for each site, immersive mode and the data saver. Akayed chose the features, reviewed the screens and decided what had to change.
+
 ## Licence
 
 Copyright © 2026 farabihasan727
