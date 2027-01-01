@@ -1,6 +1,7 @@
 package app.bulls.downloadmanager.extractor
 
 import android.content.Context
+import android.os.SystemClock
 import app.bulls.downloadmanager.data.DownloadTask
 import app.bulls.downloadmanager.data.SettingsStore
 import app.bulls.downloadmanager.download.YtDlpProgress
@@ -28,6 +29,7 @@ import kotlinx.coroutines.withContext
 class YtDlp(private val context: Context, private val settings: SettingsStore, private val proxy: () -> String?) {
     private val setupLock = Mutex()
     private var ready = false
+    private val gate = ToolGate(SystemClock::elapsedRealtime)
 
     private suspend fun ensureReady() = setupLock.withLock {
         if (ready) return@withLock
@@ -51,18 +53,19 @@ class YtDlp(private val context: Context, private val settings: SettingsStore, p
     }
 
     /** Downloads the newest yt-dlp. Sites change often, so an old copy soon stops working. */
-    suspend fun update(): String? {
+    suspend fun update() {
         ensureReady()
-        return withContext(Dispatchers.IO) {
-            YoutubeDL.getInstance().updateYoutubeDL(context, YoutubeDL.UpdateChannel.NIGHTLY)
+        val isDone = gate.replace {
+            withContext(Dispatchers.IO) { YoutubeDL.getInstance().updateYoutubeDL(context, YoutubeDL.UpdateChannel.NIGHTLY) }
             settings.setLastYtDlpUpdate(System.currentTimeMillis())
-            YoutubeDL.getInstance().version(context)
         }
+        if (!isDone) throw IOException("yt-dlp is in use right now. Try again in a moment.")
     }
 
-    suspend fun updateIfOld() {
-        val last = settings.flow.first().lastYtDlpUpdate
-        if (System.currentTimeMillis() - last < 24 * 60 * 60 * 1000L) return
+    /** AutoUpdate keeps it fresh in the background. Only a copy that is really old is worth letting the user wait. */
+    private suspend fun updateIfVeryOld() {
+        val saved = settings.flow.first()
+        if (!saved.autoUpdate || System.currentTimeMillis() - saved.lastYtDlpUpdate < 7 * 24 * 60 * 60 * 1000L) return
         try {
             update()
         } catch (e: Exception) {
@@ -77,7 +80,7 @@ class YtDlp(private val context: Context, private val settings: SettingsStore, p
     /** [slot] names the caller, so two screens can read links at the same time without stopping each other. */
     suspend fun fetch(url: String, cookies: String?, userAgent: String?, slot: String): List<MediaInfo> {
         ensureReady()
-        updateIfOld()
+        updateIfVeryOld()
         val folder = File(context.cacheDir, "fetch-$slot").apply { mkdirs() }
         return withClients(url) { client ->
             val request = YoutubeDLRequest(url)
@@ -254,8 +257,8 @@ class YtDlp(private val context: Context, private val settings: SettingsStore, p
             }
         }
         try {
-            withContext(Dispatchers.IO) {
-                YoutubeDL.getInstance().execute(request, processId) { _, _, line -> onLine(line) }.out
+            gate.use {
+                withContext(Dispatchers.IO) { YoutubeDL.getInstance().execute(request, processId) { _, _, line -> onLine(line) }.out }
             }
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive()

@@ -470,6 +470,7 @@ class TabManager(
         }
         if (BrowsingData.HISTORY in chosen) {
             dao.clearHistory()
+            dao.clearSearches()
             positions.clearWebsites()
         }
         withContext(Dispatchers.Main) { message = "Browsing data cleared" }

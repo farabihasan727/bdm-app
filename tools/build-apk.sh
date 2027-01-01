@@ -9,7 +9,7 @@ official="${GITHUB_REPOSITORY_OWNER:-}"
 
 # Phones accept an update only when it has the same signature as the installed app. This is its public fingerprint.
 fingerprint=ec7b13d588ca1d4b36ccbd5fcbb0dbe9af999d26f81e049914acd2eb3fdbce4b
-version="3.3.${GITHUB_RUN_NUMBER:-0}"
+version="3.4.${GITHUB_RUN_NUMBER:-0}"
 phone=app/build/outputs/apk/release
 
 report() {

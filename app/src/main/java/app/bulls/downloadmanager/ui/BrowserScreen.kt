@@ -70,6 +70,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.SolidColor
@@ -78,9 +79,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -153,6 +154,20 @@ fun BrowserScreen(
     }
 
     var isBusy by remember { mutableStateOf(false) }
+    val field = remember { SearchField() }
+    val focus = LocalFocusManager.current
+    val search: (String, Boolean) -> Unit = { input, isSearch ->
+        val engine = if (field.isFromStart) SearchEngine.GOOGLE else settings.searchEngine
+        // Closes the keyboard and the list as well.
+        focus.clearFocus()
+        if (input.isNotBlank()) {
+            // Asked here and not later: nothing from an incognito tab may be written down.
+            if (isSearch && !tab.incognito) Graph.scope.launch { Graph.searches.save(input) }
+            tabs.load(toBrowserUrl(input, engine.queryUrl))
+        }
+    }
+    // Words that were meant for one tab must not stay open over another.
+    LaunchedEffect(tab) { if (field.isOpen) focus.clearFocus() }
     val slide = remember { TabSlide(scope) }
     val isPinned = isBusy || panel != Panel.NONE || tab.url.isEmpty() || tab.problem != null || tabs.fullscreenView != null ||
         Graph.linkRefresh.waiting != null || WindowInsets.isImeVisible
@@ -173,7 +188,7 @@ fun BrowserScreen(
                 val leaving = slide.leaving?.takeIf { it !== tab && it in tabs.tabs }
                 listOfNotNull(leaving, tab).forEach { one ->
                     key(one.id) {
-                        Box(Modifier.fillMaxSize().graphicsLayer { translationX = slide.pageShift(one === tabs.current) * size.width }) { OpenPage(one, settings, bars) }
+                        Box(Modifier.fillMaxSize().graphicsLayer { translationX = slide.pageShift(one === tabs.current) * size.width }) { OpenPage(one, settings, bars, field::openFromStart) }
                     }
                 }
                 // The password question lies below the download buttons, so neither covers the other.
@@ -193,12 +208,15 @@ fun BrowserScreen(
                 }
             }
         },
+        over = if (field.isOpen) ({ SearchSuggestions(field, tab.incognito, { search(it, true) }) { focus.clearFocus() } }) else null,
     ) {
         Column {
-            AddressBar(tab, settings, slide, { isBusy = it }, onPanel = { panel = it }, onTabs = onTabs, onSettings = onSettings, onDrawer = onDrawer)
+            AddressBar(tab, settings, field, slide, { search(field.text.text, field.isTyped) }, { isBusy = it }, onPanel = { panel = it }, onTabs = onTabs, onSettings = onSettings, onDrawer = onDrawer)
             RefreshBanner(tab)
         }
     }
+
+    CloseWithKeyboard(field)
 
     val close = { panel = Panel.NONE }
     when (panel) {
@@ -212,14 +230,41 @@ fun BrowserScreen(
     PageDialogs(tab) { onDownload(DownloadRequest(it, linkedSubtitles(tab, it))) }
 }
 
+/** "Back" first takes the keyboard away, without telling the app. The list goes together with it, and the page stays. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CloseWithKeyboard(field: SearchField) {
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val isVisible = WindowInsets.isImeVisible
+    var wasVisible by remember { mutableStateOf(false) }
+    // With a keyboard that is plugged in or floats, there is nothing to take away first.
+    BackHandler(enabled = field.isOpen) { focus.clearFocus() }
+    LaunchedEffect(field.isOpen, isVisible, field.removing) {
+        when {
+            !field.isOpen -> wasVisible = false
+            // A question on the screen sends the keyboard away too. That is not "Back".
+            field.removing != null -> wasVisible = false
+            isVisible -> wasVisible = true
+            wasVisible -> focus.clearFocus()
+        }
+    }
+    field.removing?.let { entry ->
+        RemoveSearchDialog(entry) {
+            field.removing = null
+            if (field.isOpen) keyboard?.show()
+        }
+    }
+}
+
 /** Everything that one tab shows: the start page or its web page, and what lies over that. */
 @Composable
-private fun OpenPage(tab: BrowserTab, settings: AppSettings, bars: HidingBars) {
+private fun OpenPage(tab: BrowserTab, settings: AppSettings, bars: HidingBars, onSearch: () -> Unit) {
     val view = tab.webView
     val reader = tab.reader
     Box(Modifier.fillMaxSize()) {
         if (view == null && tab.url.isEmpty()) {
-            StartPage(tab)
+            StartPage(tab, onSearch)
         } else {
             FollowScrolling(view, bars)
             RefreshablePage(tab) {
@@ -308,7 +353,9 @@ private val BAR_BUTTON = 44.dp
 private fun AddressBar(
     tab: BrowserTab,
     settings: AppSettings,
+    edit: SearchField,
     slide: TabSlide,
+    onGo: () -> Unit,
     /** True while the address is being edited or the menu is open. */
     onBusy: (Boolean) -> Unit,
     onPanel: (Panel) -> Unit,
@@ -318,17 +365,16 @@ private fun AddressBar(
 ) {
     val tabs = Graph.tabs
     val focus = LocalFocusManager.current
-    var editing by remember { mutableStateOf(false) }
-    var text by remember { mutableStateOf(TextFieldValue("")) }
+    val editing = edit.isOpen
     var menu by remember { mutableStateOf(false) }
     // Changes twice for each page, not with every step of the progress.
     val isLoading by remember(tab) { derivedStateOf { tab.progress in 1..99 } }
-    val shown = if (editing) text else TextFieldValue(nameOf(tab))
+    val shown = if (editing) edit.text else TextFieldValue(nameOf(tab))
     LaunchedEffect(editing || menu) { onBusy(editing || menu) }
     val haptics = rememberHaptics()
     val swipe = rememberUpdatedState(
         SwipeTabs(
-            isEnabled = { !editing },
+            isEnabled = { !edit.isOpen },
             neighbour = { dx -> tabs.current?.let { TabSwipe.neighbour(tabs.tabs, it, dx) } },
             change = { next -> tabs.current?.let { slide.change(it, next, tabs::select) } },
             tick = haptics::tick,
@@ -341,25 +387,22 @@ private fun AddressBar(
             focus.clearFocus()
             onDrawer()
         }
-        SlimIconButton(R.drawable.ic_home, "Start page", width = BAR_BUTTON) { tabs.goHome() }
+        SlimIconButton(R.drawable.ic_home, "Start page", width = BAR_BUTTON) {
+            focus.clearFocus()
+            tabs.goHome()
+        }
         Box(Modifier.weight(1f).height(36.dp).onSizeChanged { slide.width = it.width.toFloat() }.clipToBounds().swipeTabs(slide) { swipe.value }) {
             slide.other?.let { OtherAddress(it, Modifier.graphicsLayer { translationX = slide.otherShift }) }
             BasicTextField(
                 value = shown,
-                onValueChange = { text = it },
-                modifier = Modifier.fillMaxSize().graphicsLayer { translationX = slide.shift }.onFocusChanged { state ->
-                    if (state.isFocused && !editing) text = TextFieldValue(tab.url, TextRange(0, tab.url.length))
-                    editing = state.isFocused
-                },
+                onValueChange = edit::onChange,
+                modifier = Modifier.fillMaxSize().graphicsLayer { translationX = slide.shift }.focusRequester(edit.focus)
+                    .onFocusChanged { edit.onFocus(it.isFocused, tab.url) },
                 singleLine = true,
                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go, autoCorrectEnabled = false),
-                keyboardActions = KeyboardActions(onGo = {
-                    val input = text.text
-                    focus.clearFocus()
-                    if (input.isNotBlank()) tabs.load(toBrowserUrl(input, settings.searchEngine.queryUrl))
-                }),
+                keyboardActions = KeyboardActions(onGo = { onGo() }),
                 decorationBox = { field ->
                     Row(
                         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape).padding(start = 12.dp),
@@ -371,11 +414,11 @@ private fun AddressBar(
                         else if (editing || tab.url.isEmpty()) AppIcon(R.drawable.ic_search, null, size = 20.dp, tint = quiet)
                         Box(Modifier.weight(1f).padding(horizontal = 8.dp), contentAlignment = Alignment.CenterStart) {
                             if (shown.text.isEmpty()) {
-                                Text("Search or type a link", style = MaterialTheme.typography.bodyMedium, color = quiet, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(if (edit.isFromStart) "Search Google or type a URL" else "Search or type a link", style = MaterialTheme.typography.bodyMedium, color = quiet, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             field()
                         }
-                        if (editing) SlimIconButton(R.drawable.ic_close, "Clear") { text = TextFieldValue("") }
+                        if (editing) SlimIconButton(R.drawable.ic_close, "Clear") { edit.clear() }
                         else if (tab.url.isNotEmpty()) {
                             if (isLoading) SlimIconButton(R.drawable.ic_close, "Stop loading") { tabs.stopLoading(tab) }
                             else SlimIconButton(R.drawable.ic_refresh, "Reload") { tabs.reload(tab) }
@@ -493,7 +536,7 @@ private val quickLinks = listOf(
 )
 
 @Composable
-private fun StartPage(tab: BrowserTab) {
+private fun StartPage(tab: BrowserTab, onSearch: () -> Unit) {
     val tabs = Graph.tabs
     val incognito = tab.incognito
     val bookmarks by remember { Graph.database.browser().bookmarks() }.collectAsState(initial = emptyList())
@@ -514,8 +557,7 @@ private fun StartPage(tab: BrowserTab) {
             Image(painterResource(R.drawable.logo), null, Modifier.padding(top = 16.dp).size(120.dp))
             Text("BULL DOWNLOAD MANAGER", style = MaterialTheme.typography.titleLarge, fontSize = 20.sp, fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center)
         }
-        // Each tab has its own, so words from a normal tab never show up in an incognito one.
-        key(tab.id) { GoogleSearch { tabs.load(it) } }
+        GoogleSearch(onSearch)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), maxItemsInEachRow = 3) {
             quickLinks.forEach { (name, url) -> FilledTonalButton(onClick = { tabs.load(url) }) { Text(name) } }
         }
@@ -530,41 +572,24 @@ private fun StartPage(tab: BrowserTab) {
     }
 }
 
-/** Always searches with Google. The field at the top follows the search engine from the settings. */
+/** Looks like a field, and opens the one at the top, where the recent searches have room above the keyboard. */
 @Composable
-private fun GoogleSearch(open: (String) -> Unit) {
-    val focus = LocalFocusManager.current
-    val quiet = MaterialTheme.colorScheme.onSurfaceVariant
-    var text by remember { mutableStateOf("") }
-    BasicTextField(
-        value = text,
-        onValueChange = { text = it },
-        modifier = Modifier.fillMaxWidth().height(52.dp),
-        singleLine = true,
-        textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
-        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, autoCorrectEnabled = false),
-        keyboardActions = KeyboardActions(onSearch = {
-            // Also closes the keyboard.
-            focus.clearFocus()
-            if (text.isNotBlank()) open(toBrowserUrl(text, SearchEngine.GOOGLE.queryUrl))
-        }),
-        decorationBox = { field ->
-            Row(
-                Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape).padding(start = 16.dp, end = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                AppIcon(R.drawable.ic_search, null, size = 22.dp, tint = MaterialTheme.colorScheme.primary)
-                Box(Modifier.weight(1f).padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
-                    if (text.isEmpty()) {
-                        Text("Search Google or type a URL", style = MaterialTheme.typography.bodyLarge, color = quiet, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    field()
-                }
-                if (text.isNotEmpty()) SlimIconButton(R.drawable.ic_close, "Clear") { text = "" }
-            }
-        },
-    )
+private fun GoogleSearch(open: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().height(52.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .clickable(onClickLabel = "Search", role = Role.Button, onClick = open).padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AppIcon(R.drawable.ic_search, null, size = 22.dp, tint = MaterialTheme.colorScheme.primary)
+        Text(
+            "Search Google or type a URL",
+            Modifier.padding(horizontal = 12.dp),
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }
 
 @Composable
@@ -587,7 +612,12 @@ private fun HistorySheet(close: () -> Unit) {
         remember(history) { history.map { Triple(it.id, it.title, it.url) } },
         "Pages you visit appear here. Incognito pages never do.",
         close,
-        clearAll = { scope.launch { dao.clearHistory() } },
+        clearAll = {
+            Graph.scope.launch {
+                dao.clearHistory()
+                Graph.searches.clear()
+            }
+        },
     ) { id, _ -> scope.launch { dao.removeHistory(id) } }
 }
 

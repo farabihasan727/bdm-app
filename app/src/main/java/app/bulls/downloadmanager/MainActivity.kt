@@ -72,6 +72,7 @@ class MainActivity : ComponentActivity() {
         started = true
         Graph.updateNotice.isVisible = true
         Graph.scope.launch { Graph.updateNotice.look() }
+        Graph.scope.launch { Graph.autoUpdate.look() }
         chooseScreenSpeed()
         Graph.tabs.onVisible()
         Graph.player.setPictureEnabled(true)

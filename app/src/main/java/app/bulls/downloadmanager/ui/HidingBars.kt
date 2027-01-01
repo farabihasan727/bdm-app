@@ -10,10 +10,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -25,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import app.bulls.downloadmanager.browser.PageBars
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Without the space for the phone's own navigation below it. */
@@ -110,19 +113,27 @@ class HidingBars(private val scope: CoroutineScope, private val accessibility: A
 /**
  * The address bar above and the page below it. Both reach to the lower edge of the screen, and [bottomBar] says how much
  * of that the bottom bar covers, together with the phone's own navigation. [staying] is the part of it that does not
- * leave: the small player.
+ * leave: the small player. [over] covers the page, and alone makes room for the keyboard.
  */
 @Composable
-fun BrowserFrame(bars: HidingBars, bottomBar: Dp, staying: Dp, navigation: WindowInsets, keyboard: WindowInsets, page: @Composable () -> Unit, top: @Composable () -> Unit) {
+fun BrowserFrame(bars: HidingBars, bottomBar: Dp, staying: Dp, navigation: WindowInsets, keyboard: WindowInsets, page: @Composable () -> Unit, over: (@Composable () -> Unit)?, top: @Composable () -> Unit) {
+    // The page keeps its height while something lies over it. It would only move behind it, and move back again.
+    var keepsPage by remember { mutableStateOf(false) }
+    LaunchedEffect(over != null) {
+        if (over == null) delay(500) // The keyboard is still on its way out.
+        keepsPage = over != null
+    }
     val color = MaterialTheme.colorScheme.background
     Layout(
         content = {
             Box(Modifier.fillMaxSize()) { page() }
             Box(Modifier.fillMaxWidth().background(color)) { top() }
+            if (over != null) Box(Modifier.fillMaxSize()) { over() }
         },
         // The address bar leaves below the clock and the battery. Their strip keeps its plain colour.
         modifier = Modifier.fillMaxSize().clipToBounds(),
-    ) { (pageItem, topItem), limits ->
+    ) { items, limits ->
+        val (pageItem, topItem) = items
         val width = limits.maxWidth
         val height = limits.maxHeight
         val isExpanded = bars.isExpanded
@@ -134,11 +145,15 @@ fun BrowserFrame(bars: HidingBars, bottomBar: Dp, staying: Dp, navigation: Windo
         val rest = (phone + staying.roundToPx()).coerceAtMost(covered)
         bars.below = covered - rest
         // The keyboard changes the height once, not with every step of its movement.
-        val under = maxOf(if (isExpanded) rest else covered, keyboard.getBottom(this))
+        val typing = keyboard.getBottom(this)
+        val under = maxOf(if (isExpanded) rest else covered, if (over != null || keepsPage) 0 else typing)
         val above = if (isExpanded) 0 else topPart.height
         val pagePart = pageItem.measure(Constraints.fixed(width, (height - above - under).coerceAtLeast(0)))
+        // Between the address bar and the keyboard, or the bottom bar without one.
+        val overPart = items.getOrNull(2)?.measure(Constraints.fixed(width, (height - topPart.height - maxOf(covered, typing)).coerceAtLeast(0)))
         layout(width, height) {
             pagePart.placeWithLayer(0, above) { translationY = if (isExpanded) topPart.height * (1f - bars.hidden) else 0f }
+            overPart?.place(0, topPart.height)
             topPart.placeWithLayer(0, 0) { translationY = -topPart.height * bars.hidden }
         }
     }

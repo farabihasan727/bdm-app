@@ -51,7 +51,7 @@ enum class PageProblem(val title: String, val advice: String) {
 
 /** What "Clear browsing data" can delete. */
 enum class BrowsingData(val label: String, val detail: String) {
-    HISTORY("Browsing history", "Visited pages, and where you stopped in online videos"),
+    HISTORY("Browsing history", "Visited pages, your searches, and where you stopped in online videos"),
     CACHE("Cache and temporary files", "Pages may load a little slower the first time"),
     COOKIES("Cookies and site data", "Signs you out of websites"),
     FORMS("Form data", "Text you typed into pages. The password manager keeps its passwords"),

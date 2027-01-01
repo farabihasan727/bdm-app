@@ -52,6 +52,7 @@ import app.bulls.downloadmanager.data.SettingsStore
 import app.bulls.downloadmanager.data.ThemeMode
 import app.bulls.downloadmanager.extractor.ShareAndClipboardHandler
 import app.bulls.downloadmanager.extractor.friendlyError
+import app.bulls.downloadmanager.update.AutoUpdate
 import app.bulls.downloadmanager.util.ErrorLog
 import app.bulls.downloadmanager.util.formatBytes
 import java.io.IOException
@@ -196,7 +197,7 @@ private fun SettingsList(settings: AppSettings, modifier: Modifier) {
         }
         val rules by Graph.adBlocker.ruleCount.collectAsState()
         val youTubeScript by Graph.adBlocker.youTube.script.collectAsState()
-        UpdateRow("Filter list", "$rules rules. YouTube script ${youTubeScript?.version ?: "not ready"}") {
+        UpdateRow("Filter list", "$rules rules. YouTube script ${youTubeScript?.version ?: "not ready"}.\nLast update: ${AutoUpdate.dayOf(settings.lastFilterUpdate)}") {
             Graph.adBlocker.update()
             try {
                 "Filter list updated. YouTube script ${Graph.adBlocker.youTube.updateFromGitHub()}"
@@ -222,7 +223,10 @@ private fun SettingsList(settings: AppSettings, modifier: Modifier) {
         HorizontalDivider()
         var version by remember { mutableStateOf("") }
         LaunchedEffect(settings.lastYtDlpUpdate) { version = Graph.ytDlp.version() ?: "Not ready" }
-        UpdateRow("yt-dlp", version.ifEmpty { "Checking" }) {
+        SwitchSetting("Automatic updates", "Keeps the filter list and yt-dlp fresh while you use the app. When it is off, websites can stop working until you tap Update.", settings.autoUpdate) {
+            scope.launch { store.setAutoUpdate(it) }
+        }
+        UpdateRow("yt-dlp", "${version.ifEmpty { "Checking" }}\nLast update: ${AutoUpdate.dayOf(settings.lastYtDlpUpdate)}") {
             Graph.ytDlp.update()
             "yt-dlp is up to date"
         }

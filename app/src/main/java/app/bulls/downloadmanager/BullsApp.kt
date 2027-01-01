@@ -16,6 +16,7 @@ import app.bulls.downloadmanager.browser.TabThumbnailManager
 import app.bulls.downloadmanager.browser.YouTubeAdBlockScriptManager
 import app.bulls.downloadmanager.data.AppDatabase
 import app.bulls.downloadmanager.data.DownloadTask
+import app.bulls.downloadmanager.data.SearchHistory
 import app.bulls.downloadmanager.data.SettingsStore
 import app.bulls.downloadmanager.download.DownloadManager
 import app.bulls.downloadmanager.download.ExpiredLinkRefreshManager
@@ -49,6 +50,7 @@ import app.bulls.downloadmanager.subtitle.SubtitleMaker
 import app.bulls.downloadmanager.subtitle.SubtitleModelManager
 import app.bulls.downloadmanager.ui.Motion
 import app.bulls.downloadmanager.update.AppUpdater
+import app.bulls.downloadmanager.update.AutoUpdate
 import app.bulls.downloadmanager.update.UpdateNotice
 import app.bulls.downloadmanager.util.AppSharing
 import app.bulls.downloadmanager.util.DeviceState
@@ -105,8 +107,9 @@ object Graph {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     val database: AppDatabase by lazy {
-        Room.databaseBuilder(context, AppDatabase::class.java, "bulls.db").addMigrations(AppDatabase.ADD_VAULT, AppDatabase.ADD_DOWNLOAD_CHOICES, AppDatabase.ADD_MADE_SUBTITLES).build()
+        Room.databaseBuilder(context, AppDatabase::class.java, "bulls.db").addMigrations(AppDatabase.ADD_VAULT, AppDatabase.ADD_DOWNLOAD_CHOICES, AppDatabase.ADD_MADE_SUBTITLES, AppDatabase.ADD_SEARCHES).build()
     }
+    val searches: SearchHistory by lazy { SearchHistory(database.browser()) }
     val settings: SettingsStore by lazy { SettingsStore(context) }
     val http: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -151,6 +154,16 @@ object Graph {
     private val scripts by lazy { ProtectedAssetLoader(context.assets, BuildConfig.SCRIPT_KEY) }
     val adBlocker: AdBlocker by lazy { AdBlocker(context, http, settings, YouTubeAdBlockScriptManager(context, http, scripts, scope), scope) }
     val updater: AppUpdater by lazy { AppUpdater.create(context, http, scope) }
+    val autoUpdate: AutoUpdate by lazy {
+        AutoUpdate(
+            settings,
+            { device.network.value.online },
+            listOf(
+                AutoUpdate.Part(AutoUpdate.YT_DLP_MS, { it.lastYtDlpUpdate }, ytDlp::update),
+                AutoUpdate.Part(AutoUpdate.FILTERS_MS, { it.lastFilterUpdate }, adBlocker::updateAll),
+            ),
+        )
+    }
     val updateNotice: UpdateNotice by lazy { UpdateNotice(updater, settings) { DownloadNotifications.showUpdate(context, it) } }
     val passwordLock by lazy { PasswordLock() }
     val passwords: PasswordRepository by lazy {
