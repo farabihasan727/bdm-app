@@ -218,8 +218,15 @@ interface BrowserDao {
     @Query("SELECT * FROM history ORDER BY visitedAt DESC LIMIT 500")
     fun history(): Flow<List<HistoryEntry>>
 
+    /** Every address of which the start page may show the icon. */
+    @Query("SELECT url FROM history UNION SELECT url FROM bookmarks")
+    suspend fun knownUrls(): List<String>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun addHistory(entry: HistoryEntry)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun addHistory(entries: List<HistoryEntry>)
 
     @Query("DELETE FROM history WHERE id = :id")
     suspend fun removeHistory(id: Long)

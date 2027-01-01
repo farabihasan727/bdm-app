@@ -22,6 +22,7 @@ import app.bulls.downloadmanager.browser.TabSwipe
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 /** Changing the tab with a swipe over the address: two addresses side by side, and after letting go also two pages. */
@@ -83,7 +84,7 @@ class TabSlide(private val scope: CoroutineScope) {
         select(to)
         moving = scope.launch {
             try {
-                animate(0f, 1f, animationSpec = tween(CHANGE, easing = Motion.arrive)) { value, _ ->
+                animate(0f, 1f, animationSpec = tween(Motion.time(CHANGE), easing = Motion.arrive)) { value, _ ->
                     part = value
                     shift = start * (1f - value)
                 }
@@ -91,6 +92,13 @@ class TabSlide(private val scope: CoroutineScope) {
                 rest()
             }
         }
+    }
+
+    /** The same change without a finger on the address. */
+    fun jump(from: BrowserTab, to: BrowserTab, way: Float, select: (BrowserTab) -> Unit) {
+        if (isMoving) return
+        drag(way, to)
+        change(from, to, select)
     }
 
     fun rest() {
@@ -163,6 +171,47 @@ fun Modifier.swipeTabs(slide: TabSlide, tabs: () -> SwipeTabs): Modifier = point
         } finally {
             // Let go too early, a second finger, or the address bar is gone.
             if (isSwiping) slide.goBack()
+        }
+    }
+}
+
+/**
+ * A swipe up or down that begins on the bar. [onDrag] gets the way of the finger, so the bar can follow it a little, and
+ * [onSwipe] the way when it was meant. Like [swipeTabs] it takes the touch only once the direction is clear.
+ */
+fun Modifier.swipeUpOrDown(isEnabled: () -> Boolean, onDrag: (Float) -> Unit, onSwipe: (Float) -> Unit): Modifier = pointerInput(Unit) {
+    val far = 36.dp.toPx()
+    val quick = 400.dp.toPx()
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        if (!isEnabled()) return@awaitEachGesture
+        val speed = VelocityTracker()
+        speed.addPointerInputChange(down)
+        var isSwiping = false
+        try {
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                val finger = event.changes.firstOrNull { it.id == down.id } ?: break
+                if (event.changes.size > 1) break
+                speed.addPointerInputChange(finger)
+                val way = finger.position - down.position
+                if (!isSwiping) {
+                    if (!finger.pressed) break
+                    when (TabSwipe.direction(way.x, way.y, viewConfiguration.touchSlop)) {
+                        TabSwipe.Direction.UNKNOWN -> continue
+                        TabSwipe.Direction.SIDEWAYS -> break
+                        TabSwipe.Direction.OTHER -> isSwiping = true
+                    }
+                }
+                finger.consume()
+                if (!finger.pressed) {
+                    if (TabSwipe.isMeant(way.y, speed.calculateVelocity().y, far, quick)) onSwipe(way.y)
+                    break
+                }
+                onDrag(way.y)
+            }
+        } finally {
+            if (isSwiping) onDrag(0f)
         }
     }
 }

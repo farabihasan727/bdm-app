@@ -72,7 +72,7 @@ class ReaderMode(
             if (tab.webView !== page || !samePage(tab.url, address)) return@launch
             if (article == null) return@launch sayUnavailable()
             tab.reader = ReaderPage(article)
-            if (ArticleReader.isHalfTranslated(article)) say("Some parts are not translated yet. Scroll through the page once, then open Reading Mode again.")
+            if (ArticleReader.isHalfTranslated(article)) say("Some parts are not translated yet. Scroll through the page once, then open reading mode again.")
         }
     }
 

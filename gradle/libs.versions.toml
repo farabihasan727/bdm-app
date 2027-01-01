@@ -15,6 +15,7 @@ okhttp = "5.3.2"
 coil = "3.3.0"
 media3 = "1.8.0"
 youtubedl = "0.18.1"
+junit = "4.13.2"
 
 [libraries]
 core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
@@ -43,6 +44,7 @@ media3-ui = { module = "androidx.media3:media3-ui", version.ref = "media3" }
 ytdlp = { module = "io.github.junkfood02.youtubedl-android:library", version.ref = "youtubedl" }
 ytdlp-ffmpeg = { module = "io.github.junkfood02.youtubedl-android:ffmpeg", version.ref = "youtubedl" }
 ytdlp-aria2c = { module = "io.github.junkfood02.youtubedl-android:aria2c", version.ref = "youtubedl" }
+junit = { module = "junit:junit", version.ref = "junit" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

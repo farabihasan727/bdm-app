@@ -136,7 +136,7 @@ object DownloadNotifications {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val notification = builder(context, CHANNEL_UPDATE)
-            .setContentTitle("BDM $version is here")
+            .setContentTitle("Bull Browser $version is here")
             .setContentText("Tap to see what is new.")
             .setContentIntent(open)
             .setAutoCancel(true)

@@ -68,6 +68,16 @@
             </intent-filter>
         </activity>
 
+        <!-- One window for each web app. The home screen opens it in the name of this app, so nobody else needs to. -->
+        <activity
+            android:name=".webapp.WebAppActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode"
+            android:documentLaunchMode="intoExisting"
+            android:exported="false"
+            android:resizeableActivity="true"
+            android:taskAffinity=""
+            android:windowSoftInputMode="adjustResize" />
+
         <service
             android:name=".download.DownloadService"
             android:exported="false"

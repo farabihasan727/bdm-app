@@ -3,8 +3,8 @@ package app.bulls.downloadmanager.ui
 import android.app.Activity
 import android.net.Uri
 import androidx.activity.compose.BackHandler
-import androidx.annotation.DrawableRes
 import androidx.activity.compose.LocalActivity
+import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
@@ -24,19 +24,16 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -68,10 +65,12 @@ import app.bulls.downloadmanager.vault.Fingerprint
 import app.bulls.downloadmanager.vault.PinResult
 import app.bulls.downloadmanager.vault.VaultItem
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private const val WARNING = "Warning: Hidden videos are stored privately inside BULL DOWNLOAD MANAGER. If you uninstall the app or clear app data, " +
+private const val WARNING = "Warning: Hidden videos are stored privately inside Bull Browser. If you uninstall the app or clear app data, " +
     "these videos will be permanently deleted. Use 'Unhide' to move important videos back to your Gallery."
 
 /** The Private Vault: first a PIN is chosen, then it is asked for, then the hidden videos appear. */
@@ -174,10 +173,7 @@ private fun PinSetup(onDone: () -> Unit) {
             Text("The two PINs are different.", color = MaterialTheme.colorScheme.error)
         }
         if (canUseFingerprint) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Also open with fingerprint or face", Modifier.weight(1f))
-                Switch(fingerprint, { fingerprint = it })
-            }
+            SwitchSetting("Open with fingerprint or face", "The PIN still works as well.", fingerprint) { fingerprint = it }
         }
         Button(onClick = ::save, Modifier.fillMaxWidth(), enabled = ready) { Text("Save PIN") }
     }
@@ -271,7 +267,7 @@ fun VaultCheckbox(checked: Boolean, onChange: (Boolean) -> Unit) {
     val toggle: (Boolean) -> Unit = { wanted -> if (wanted && !lock.isSetUp) settingUp = true else onChange(wanted) }
     Row(Modifier.fillMaxWidth().clickable { toggle(!checked) }, verticalAlignment = Alignment.CenterVertically) {
         Checkbox(checked, toggle)
-        Text("Save directly to Private Vault (Hide from Gallery)", Modifier.weight(1f))
+        Text("Save to Private Vault, hidden from the gallery", Modifier.weight(1f))
     }
     if (settingUp) {
         PinSetupDialog({ settingUp = false }) {
@@ -308,7 +304,7 @@ private fun VaultList() {
         if (list.isEmpty()) {
             item {
                 Text(
-                    "Nothing is hidden yet. Tick \"Save directly to Private Vault\" when downloading, or choose \"Move to Private Vault\" in the Downloads tab.",
+                    "Nothing is hidden yet. Tick \"Save to Private Vault\" when downloading, or choose \"Move to Private Vault\" in Downloads.",
                     Modifier.fillMaxWidth().padding(32.dp),
                     textAlign = TextAlign.Center,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -333,7 +329,7 @@ private fun VaultList() {
                     Graph.player.fileGone(addressOf(item))
                     vault.delete(item)
                     deleting = null
-                }) { Text("Delete Permanently") }
+                }) { Text("Delete for good") }
             },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Keep") } },
         )
@@ -402,11 +398,11 @@ private fun VaultRow(item: VaultItem, list: List<VaultItem>, subtitleJob: Subtit
                     vault.unhide(item)
                 }, leadingIcon = { AppIcon(R.drawable.ic_eye, null) })
                 if (!isAudio) {
-                    DropdownMenuItem({ Text("Play as Audio") }, {
+                    DropdownMenuItem({ Text("Play as audio") }, {
                         menu = false
                         play(asAudio = true)
                     }, leadingIcon = { AppIcon(R.drawable.ic_headphones, null) })
-                    DropdownMenuItem({ Text("Generate Subtitles (.srt)") }, {
+                    DropdownMenuItem({ Text("Make subtitles (.srt)") }, {
                         menu = false
                         makingSubtitles = true
                     }, leadingIcon = { AppIcon(R.drawable.ic_subtitles, null) })
@@ -415,11 +411,11 @@ private fun VaultRow(item: VaultItem, list: List<VaultItem>, subtitleJob: Subtit
                     menu = false
                     onRename()
                 }, leadingIcon = { AppIcon(R.drawable.ic_edit, null) })
-                DropdownMenuItem({ Text("File Info") }, {
+                DropdownMenuItem({ Text("File info") }, {
                     menu = false
                     showsInfo = true
                 }, leadingIcon = { AppIcon(R.drawable.ic_info, null) })
-                DropdownMenuItem({ Text("Delete Permanently") }, {
+                DropdownMenuItem({ Text("Delete for good") }, {
                     menu = false
                     onDelete()
                 }, leadingIcon = { AppIcon(R.drawable.ic_delete, null) })

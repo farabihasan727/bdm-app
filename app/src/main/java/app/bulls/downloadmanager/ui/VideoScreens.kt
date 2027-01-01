@@ -19,10 +19,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -45,6 +43,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -177,7 +176,7 @@ private fun SpeedButton(speed: Float, onSelect: (Float) -> Unit) {
 fun FullscreenVideo(view: View, inPip: Boolean, onClose: () -> Unit) {
     BackHandler(onBack = onClose)
     val activity = LocalActivity.current
-    val tabs = Graph.tabs
+    val tabs = LocalTabs.current
     val tab = tabs.current ?: return
     val hint = remember { Hint() }
     var controls by remember { mutableStateOf(true) }

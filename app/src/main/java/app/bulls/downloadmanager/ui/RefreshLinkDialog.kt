@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -86,7 +85,7 @@ private fun AskForLink(task: DownloadTask, onBrowser: () -> Unit) {
                         refresh.waitFor(task)
                         onBrowser()
                         Graph.tabs.newTab(page, task.isPrivate)
-                    }, Modifier.fillMaxWidth()) { Text("Open source page in Browser") }
+                    }, Modifier.fillMaxWidth()) { Text("Open the page it came from") }
                 }
                 if (refresh.checking) LinearProgressIndicator(Modifier.fillMaxWidth())
                 refresh.refusal?.let { Text(it, color = MaterialTheme.colorScheme.error) }

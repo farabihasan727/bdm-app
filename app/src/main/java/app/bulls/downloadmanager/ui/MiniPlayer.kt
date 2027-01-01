@@ -28,15 +28,17 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.bulls.downloadmanager.Graph
 import app.bulls.downloadmanager.R
 
 /** Two lines of text and some air. It grows with the letters that the user has chosen for the phone. */
 @Composable
-fun miniPlayerHeight(): Dp = with(LocalDensity.current) { maxOf(60.dp, 38.sp.toDp() + 16.dp) }
+fun miniPlayerHeight(): Dp {
+    val lines = textSize(38)
+    return with(LocalDensity.current) { maxOf(60.dp, lines.toDp() + 16.dp) }
+}
 
-/** The small bar above the tabs while something plays. A tap opens the whole player. */
+/** The small bar at the lower edge while something plays. A tap opens the whole player. */
 @Composable
 fun MiniPlayer(modifier: Modifier) {
     val manager = Graph.player
@@ -67,7 +69,7 @@ fun MiniPlayer(modifier: Modifier) {
         ) {
             Cover(playing, MaterialTheme.shapes.small, 22.dp, Modifier.size(42.dp))
             Column(Modifier.weight(1f).padding(horizontal = 10.dp), verticalArrangement = Arrangement.Center) {
-                Text(playing.title, Modifier.basicMarquee(), style = MaterialTheme.typography.titleSmall, lineHeight = 20.sp, maxLines = 1)
+                Text(playing.title, Modifier.basicMarquee(), style = MaterialTheme.typography.titleSmall, lineHeight = textSize(20), maxLines = 1)
                 val status = when {
                     manager.error != null -> "This file could not be played"
                     playing.artist.isNotEmpty() -> playing.artist
@@ -77,7 +79,7 @@ fun MiniPlayer(modifier: Modifier) {
                 Text(
                     status,
                     style = MaterialTheme.typography.bodySmall,
-                    lineHeight = 16.sp,
+                    lineHeight = textSize(16),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

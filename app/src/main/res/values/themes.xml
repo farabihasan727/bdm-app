@@ -1,6 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <style name="Theme.Bulls" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/window</item>
+    </style>
+    <!-- Only for the first picture, when the user has chosen a mode in the app.
+         The colours need names: with a plain value here, Android shows a white start screen. -->
+    <style name="Theme.Bulls.Light">
+        <item name="android:windowBackground">@color/start_light</item>
+    </style>
+    <style name="Theme.Bulls.Dark">
+        <item name="android:windowBackground">@color/start_dark</item>
+    </style>
+    <style name="Theme.Bulls.Black">
+        <item name="android:windowBackground">@color/start_black</item>
+    </style>
+    <!-- For web pages only. Chrome reads from it whether a page may use its dark colours. Older phones do not know the word. -->
+    <style name="Pages.Light" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:isLightTheme" tools:targetApi="q">true</item>
+    </style>
+    <style name="Pages.Dark" parent="android:Theme.Material.NoActionBar">
+        <item name="android:isLightTheme" tools:targetApi="q">false</item>
     </style>
 </resources>

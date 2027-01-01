@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
@@ -115,13 +114,13 @@ fun ReaderScreen(tab: BrowserTab, reader: ReaderPage, saved: ReaderLook, bars: H
             val isSpeaking = voice.isSpeaking && voice.page === reader
             Surface(
                 Modifier.padding(bottom = 12.dp),
-                shape = CircleShape,
+                shape = MaterialTheme.pill,
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 contentColor = MaterialTheme.colorScheme.onSurface,
                 shadowElevation = 4.dp,
             ) {
                 Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    SlimIconButton(R.drawable.ic_close, "Exit Reading Mode") { mode.close(tab) }
+                    SlimIconButton(R.drawable.ic_close, "Exit reading mode") { mode.close(tab) }
                     TextButton(onClick = { showLook = true }, modifier = Modifier.semantics { contentDescription = "Appearance" }) {
                         Text("Aa", fontSize = 18.sp, fontWeight = FontWeight.Medium)
                     }

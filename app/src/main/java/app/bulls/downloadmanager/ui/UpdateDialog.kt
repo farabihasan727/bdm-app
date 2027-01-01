@@ -96,7 +96,7 @@ fun UpdateDialog(close: () -> Unit) {
                         LinearProgressIndicator(progress = { state.percent / 100f }, modifier = Modifier.fillMaxWidth())
                         Text("${state.percent}% of ${formatBytes(state.update.download)}. Keep the app open.")
                     }
-                    is UpdateState.Ready -> Text("Android asks before it installs. The first time it also asks you to allow BDM as a source of apps. BDM closes during the installation, and downloads continue when you open it again.")
+                    is UpdateState.Ready -> Text("Android asks before it installs. The first time it also asks you to allow Bull Browser as a source of apps. Bull Browser closes during the installation, and downloads continue when you open it again.")
                     is UpdateState.Failed -> Text(state.message)
                 }
             }

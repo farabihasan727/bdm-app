@@ -3,6 +3,7 @@ package app.bulls.downloadmanager.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -13,17 +14,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -36,7 +33,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -55,6 +51,7 @@ import app.bulls.downloadmanager.player.SoundPreset
 import app.bulls.downloadmanager.player.SoundSettings
 import java.util.Locale
 import kotlin.math.roundToInt
+import kotlinx.coroutines.cancel
 
 @Composable
 private fun SheetFrame(title: String, close: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
@@ -70,15 +67,8 @@ private fun SheetFrame(title: String, close: () -> Unit, content: @Composable Co
 }
 
 @Composable
-private fun SwitchRow(title: String, body: String, isOn: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().toggleable(isOn, role = Role.Switch, onValueChange = onChange).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            Text(body, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Switch(isOn, null)
-    }
-}
+private fun SwitchRow(title: String, body: String, isOn: Boolean, onChange: (Boolean) -> Unit) =
+    Box(Modifier.padding(vertical = 8.dp)) { SwitchSetting(title, body, isOn, onChange = onChange) }
 
 /** A name, a slider and its value in one line. */
 @Composable

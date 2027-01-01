@@ -149,7 +149,7 @@ private fun TopRow(leave: () -> Unit, onTimer: () -> Unit) {
         AppIconButton(R.drawable.ic_down, "Make the player small", onClick = leave)
         Box(Modifier.weight(1f))
         if (sleep.mode != SleepMode.OFF) {
-            Surface(onClick = onTimer, shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
+            Surface(onClick = onTimer, shape = MaterialTheme.pill, color = MaterialTheme.colorScheme.secondaryContainer) {
                 Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
                     val ink = MaterialTheme.colorScheme.onSecondaryContainer
                     AppIcon(R.drawable.ic_timer, "Sleep timer", size = 18.dp, tint = ink)
@@ -187,7 +187,7 @@ private fun Titles(playing: NowPlaying) {
             TextButton(onClick = { manager.retry() }) { Text("Try again") }
         }
     } else if (playing.details.isNotEmpty()) {
-        Surface(Modifier.padding(top = 8.dp), shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Surface(Modifier.padding(top = 8.dp), shape = MaterialTheme.pill, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
             Text(
                 playing.details,
                 Modifier.padding(horizontal = 12.dp, vertical = 4.dp),

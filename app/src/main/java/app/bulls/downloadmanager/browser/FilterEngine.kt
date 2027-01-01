@@ -11,16 +11,21 @@ class FilterEngine(lines: Sequence<String>) {
         val hostAnchor: Boolean,
         val startAnchor: Boolean,
         val endAnchor: Boolean,
-        /** null = any site, true = only third-party, false = only first-party. */
-        val thirdParty: Boolean?,
-        val types: Set<ResourceType>?,
-        val notTypes: Set<ResourceType>,
-        val onDomains: Set<String>,
-        val notOnDomains: Set<String>,
+        val options: Options,
     ) {
         /** The plain text at the start of the pattern. An address without it cannot match. */
         val lead = pattern.takeWhile { it != '*' && it != '^' }
     }
+
+    /** Where a rule counts. Thousands of rules have the same options and share one of these. */
+    private class Options(
+        /** null = any site, true = only third-party, false = only first-party. */
+        val thirdParty: Boolean? = null,
+        val types: Set<ResourceType>? = null,
+        val notTypes: Set<ResourceType> = emptySet(),
+        val onDomains: Set<String> = emptySet(),
+        val notOnDomains: Set<String> = emptySet(),
+    )
 
     private val blockedHosts = HashSet<String>()
     private val blockRules = HashMap<String, MutableList<Rule>>()
@@ -29,7 +34,8 @@ class FilterEngine(lines: Sequence<String>) {
         private set
 
     init {
-        lines.forEach(::addLine)
+        val known = HashMap<String, Options?>()
+        lines.forEach { addLine(it, known) }
     }
 
     fun shouldBlock(url: String, host: String, pageHost: String, type: ResourceType): Boolean {
@@ -63,10 +69,11 @@ class FilterEngine(lines: Sequence<String>) {
         for (token in tokens) {
             val found = rules[token] ?: continue
             for (rule in found) {
-                if ((rule.thirdParty == null || rule.thirdParty == thirdParty) &&
-                    (rule.types == null || type in rule.types) && type !in rule.notTypes &&
-                    (rule.onDomains.isEmpty() || isOn(pageNames, rule.onDomains)) &&
-                    (rule.notOnDomains.isEmpty() || !isOn(pageNames, rule.notOnDomains)) &&
+                val options = rule.options
+                if ((options.thirdParty == null || options.thirdParty == thirdParty) &&
+                    (options.types == null || type in options.types) && type !in options.notTypes &&
+                    (options.onDomains.isEmpty() || isOn(pageNames, options.onDomains)) &&
+                    (options.notOnDomains.isEmpty() || !isOn(pageNames, options.notOnDomains)) &&
                     matchesPattern(rule, url, host)
                 ) {
                     return true
@@ -94,33 +101,44 @@ class FilterEngine(lines: Sequence<String>) {
         return false
     }
 
-    private fun addLine(raw: String) {
-        var line = raw.trim()
-        if (line.isEmpty() || line[0] == '!' || line[0] == '[' || line.contains("##") || line.contains("#@#") ||
-            line.contains("#?#") || line.contains("#$#")
-        ) {
-            return
-        }
-        // Plain "0.0.0.0 host" lists also work.
-        if (line.startsWith("0.0.0.0 ") || line.startsWith("127.0.0.1 ")) line = "||${line.substringAfter(' ').trim()}^"
-        val allow = line.startsWith("@@")
-        if (allow) line = line.substring(2)
+    // The lists have more than 100,000 lines and are read at every start. Regular expressions took several seconds for that.
 
-        var options = ""
-        val dollar = line.lastIndexOf('$')
-        if (dollar > 0 && OPTIONS.matches(line.substring(dollar + 1))) {
-            options = line.substring(dollar + 1)
-            line = line.substring(0, dollar)
+    /** "##", "#@#", "#?#" and "#$#" start rules that hide parts of a page. */
+    private fun hidesBoxes(line: String): Boolean {
+        var at = line.indexOf('#')
+        while (at >= 0) {
+            val next = line.getOrNull(at + 1) ?: return false
+            if (next == '#' || ((next == '@' || next == '?' || next == '$') && line.getOrNull(at + 2) == '#')) return true
+            at = line.indexOf('#', at + 1)
         }
-        if (line.length > 1 && line.startsWith("/") && line.endsWith("/")) return // Regular expressions are too slow here.
+        return false
+    }
 
+    private fun isOptions(line: String, start: Int): Boolean {
+        if (start >= line.length) return false
+        for (i in start until line.length) {
+            val c = line[i]
+            if (!(c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c in "_~,=|.-*")) return false
+        }
+        return true
+    }
+
+    /** Letters, digits, dots and hyphens, with a dot that is neither the first nor the last character. */
+    private fun isHost(text: String): Boolean {
+        for (c in text) if (!(c in 'a'..'z' || c in '0'..'9' || c == '.' || c == '-')) return false
+        return text.lastIndexOf('.') in 1 until text.length - 1
+    }
+
+    /** Null when this engine cannot honour one of them. Then the whole rule is left out. */
+    private fun readOptions(text: String): Options? {
         var thirdParty: Boolean? = null
-        val types = HashSet<ResourceType>()
-        val notTypes = HashSet<ResourceType>()
+        var types = emptySet<ResourceType>()
+        var notTypes = emptySet<ResourceType>()
         var onDomains = emptySet<String>()
         var notOnDomains = emptySet<String>()
-        for (option in options.split(',').filter { it.isNotEmpty() }) {
+        for (option in text.split(',')) {
             when (option) {
+                "" -> Unit
                 "third-party", "3p" -> thirdParty = true
                 "~third-party", "1p" -> thirdParty = false
                 "match-case", "important", "all" -> Unit
@@ -129,11 +147,40 @@ class FilterEngine(lines: Sequence<String>) {
                     onDomains = names.filterTo(HashSet()) { !it.startsWith("~") }
                     notOnDomains = names.filter { it.startsWith("~") }.mapTo(HashSet()) { it.drop(1) }
                 } else {
-                    val type = typeNames[option.removePrefix("~")] ?: return // An option this engine cannot honour.
+                    val type = typeNames[option.removePrefix("~")] ?: return null
                     if (option.startsWith("~")) notTypes += type else types += type
                 }
             }
         }
+        return Options(thirdParty, types.ifEmpty { null }, notTypes, onDomains, notOnDomains)
+    }
+
+    private fun addLine(raw: String, known: HashMap<String, Options?>) {
+        var line = raw.trim()
+        // Four of five rules only name a website.
+        if (line.startsWith("||") && line.endsWith("^") && line.length > 3) {
+            val host = line.substring(2, line.length - 1)
+            if (isHost(host)) {
+                blockedHosts += host
+                ruleCount++
+                return
+            }
+        }
+        if (line.isEmpty() || line[0] == '!' || line[0] == '[' || hidesBoxes(line)) return
+        // Plain "0.0.0.0 host" lists also work.
+        if (line.startsWith("0.0.0.0 ") || line.startsWith("127.0.0.1 ")) line = "||${line.substringAfter(' ').trim()}^"
+        val allow = line.startsWith("@@")
+        if (allow) line = line.substring(2)
+
+        var options = ""
+        val dollar = line.lastIndexOf('$')
+        if (dollar > 0 && isOptions(line, dollar + 1)) {
+            options = line.substring(dollar + 1)
+            line = line.substring(0, dollar)
+        }
+        if (line.length > 1 && line.startsWith("/") && line.endsWith("/")) return // Regular expressions are too slow here.
+
+        val where = if (options.isEmpty()) anywhere else known.getOrPut(options) { readOptions(options) } ?: return
 
         val hostAnchor = line.startsWith("||")
         if (hostAnchor) line = line.substring(2)
@@ -146,30 +193,36 @@ class FilterEngine(lines: Sequence<String>) {
         ruleCount++
 
         val plainHost = line.removeSuffix("^")
-        if (!allow && hostAnchor && options.isEmpty() && line.endsWith("^") && HOST.matches(plainHost)) {
+        if (!allow && hostAnchor && options.isEmpty() && line.endsWith("^") && isHost(plainHost)) {
             blockedHosts += plainHost
             return
         }
-        val rule = Rule(
-            line, hostAnchor, startAnchor, endAnchor, thirdParty, types.ifEmpty { null }, notTypes, onDomains, notOnDomains,
-        )
+        val rule = Rule(line, hostAnchor, startAnchor, endAnchor, where)
         (if (allow) allowRules else blockRules).getOrPut(indexToken(line, hostAnchor || startAnchor, endAnchor)) { ArrayList(1) } += rule
     }
 
     /** The longest word that must appear whole in any matching address. Rules are looked up by it. */
     private fun indexToken(pattern: String, anchoredStart: Boolean, anchoredEnd: Boolean): String {
         var best = ""
-        for (match in WORD.findAll(pattern)) {
-            val before = pattern.getOrNull(match.range.first - 1)
-            val after = pattern.getOrNull(match.range.last + 1)
-            val edgeBefore = if (before == null) anchoredStart else before != '*'
-            val edgeAfter = if (after == null) anchoredEnd else after != '*'
-            if (edgeBefore && edgeAfter && match.value.length > best.length && match.value !in COMMON) best = match.value
+        var start = -1
+        for (i in 0..pattern.length) {
+            val isPart = i < pattern.length && (pattern[i] in 'a'..'z' || pattern[i] in '0'..'9')
+            if (isPart) {
+                if (start < 0) start = i
+            } else if (start >= 0) {
+                val edgeBefore = if (start == 0) anchoredStart else pattern[start - 1] != '*'
+                val edgeAfter = if (i == pattern.length) anchoredEnd else pattern[i] != '*'
+                if (edgeBefore && edgeAfter && i - start >= 2 && i - start > best.length) {
+                    val word = pattern.substring(start, i)
+                    if (word !in COMMON) best = word
+                }
+                start = -1
+            }
         }
         return best
     }
 
-    /** The same words as [WORD] finds, but several times faster. The empty one stands for rules without a word. */
+    /** Every run of two or more letters or digits. The empty one stands for rules without a word. */
     private fun tokensOf(url: String): List<String> {
         val words = ArrayList<String>(16)
         var start = -1
@@ -235,9 +288,7 @@ class FilterEngine(lines: Sequence<String>) {
     }
 
     companion object {
-        private val HOST = Regex("[a-z0-9.-]+\\.[a-z0-9-]+")
-        private val OPTIONS = Regex("^[~\\w,=|.\\-*]+$")
-        private val WORD = Regex("[a-z0-9]{2,}")
+        private val anywhere = Options()
         private val COMMON = setOf("http", "https", "www", "com", "net", "org", "html", "php")
         private val imageFiles = setOf("png", "jpg", "jpeg", "gif", "webp", "svg", "ico", "avif")
         private val fontFiles = setOf("woff", "woff2", "ttf", "otf")

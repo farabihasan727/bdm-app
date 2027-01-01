@@ -23,7 +23,7 @@ import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Everything "File Info" shows at once. What is inside the file comes later, see [FileInspector.content]. */
+/** Everything "File info" shows at once. What is inside the file comes later, see [FileInspector.content]. */
 data class FileDetails(
     val name: String,
     /** Such as "Video • MP4". */
@@ -40,7 +40,7 @@ data class FileDetails(
     val source: String?,
 )
 
-/** Looks at finished files for "File Info". Nothing here runs on the thread that draws the screen. */
+/** Looks at finished files for "File info". Nothing here runs on the thread that draws the screen. */
 class FileInspector(private val context: Context, private val storage: StorageAndCategoryManager) {
 
     suspend fun details(task: DownloadTask): FileDetails = withContext(Dispatchers.IO) {

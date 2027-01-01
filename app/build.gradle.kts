@@ -62,6 +62,8 @@ android {
         }
         debug {
             isMinifyEnabled = false
+            // An app of its own, "BDM Dev". It sits beside the official one and never touches its vault or passwords.
+            applicationIdSuffix = ".dev"
         }
     }
 
@@ -186,4 +188,5 @@ dependencies {
     implementation(libs.ytdlp.aria2c)
     // Speech to text. It is on no Maven server, so tools/build-apk.sh downloads it and checks it before the build.
     implementation(files("libs/sherpa-onnx.aar"))
+    testImplementation(libs.junit)
 }

@@ -1,6 +1,8 @@
 package app.bulls.downloadmanager.ui
 
+import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -9,12 +11,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -75,16 +74,8 @@ fun SecureDnsSheet(current: DoHConfig, close: () -> Unit) {
                 if (badAddress && chosen.customUrl.isNotBlank()) Text("Enter a full address that starts with https://", color = MaterialTheme.colorScheme.error)
             }
             if (chosen.provider != DoHProvider.OFF) {
-                Row(Modifier.padding(vertical = 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Stronger mode", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            "Try it when a site still does not open. It also splits the site's name in the first packet. A few sites may not work with it.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Switch(chosen.stronger, { change(chosen.copy(stronger = it)) })
+                Box(Modifier.padding(vertical = 12.dp)) {
+                    SwitchSetting("Stronger mode", "Try it when a site still does not open. It also splits the site's name in the first packet. A few sites may not work with it.", chosen.stronger) { change(chosen.copy(stronger = it)) }
                 }
                 if (!Graph.secureDns.worksInBrowser) Warning("Update Android System WebView in the Play Store. Until then this works for downloads only.")
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {

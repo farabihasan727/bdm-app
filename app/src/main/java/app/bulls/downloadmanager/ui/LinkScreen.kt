@@ -2,7 +2,9 @@ package app.bulls.downloadmanager.ui
 
 import android.content.ClipboardManager
 import android.content.Context
+import android.net.Uri
 import android.webkit.CookieManager
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -15,9 +17,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -25,7 +25,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -55,9 +54,11 @@ import app.bulls.downloadmanager.util.findUrl
 import app.bulls.downloadmanager.util.formatBytes
 import app.bulls.downloadmanager.util.formatDuration
 import coil3.compose.AsyncImage
+import kotlinx.coroutines.flow.map
 
 @Composable
-fun LinkScreen(onDownload: (DownloadRequest) -> Unit) {
+fun LinkScreen(onBack: () -> Unit, onDownload: (DownloadRequest) -> Unit) {
+    BackHandler { onBack() }
     val links = Graph.links
     val state by links.state.collectAsState()
     val context = LocalContext.current
@@ -76,8 +77,11 @@ fun LinkScreen(onDownload: (DownloadRequest) -> Unit) {
 
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
-            Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Link Downloader", style = MaterialTheme.typography.headlineSmall)
+            Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    AppIconButton(R.drawable.ic_back, "Back") { onBack() }
+                    Text("Download from a link", Modifier.padding(start = 4.dp), style = MaterialTheme.typography.titleLarge)
+                }
                 OutlinedTextField(
                     value = state.url,
                     onValueChange = links::setUrl,
@@ -100,20 +104,10 @@ fun LinkScreen(onDownload: (DownloadRequest) -> Unit) {
                             if (copied.isBlank()) links.showError("Nothing is copied yet. Copy a link first.") else fetch(copied)
                         },
                         modifier = Modifier.weight(1f),
-                    ) { Text("Paste & Fetch") }
+                    ) { Text("Paste and fetch") }
                     FilledTonalButton(onClick = { fetch(state.url) }, enabled = state.url.isNotBlank() && !state.loading) { Text("Fetch") }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Use my sign-in")
-                        Text(
-                            "Sends your cookies for that site from the Browser tab. Needed for posts only you can see.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Switch(state.useSignIn, links::setUseSignIn)
-                }
+                SwitchSetting("Use my sign-in", "Sends your cookies for that site from the browser. Needed for posts only you can see.", state.useSignIn, onChange = links::setUseSignIn)
                 if (state.loading) {
                     LinearProgressIndicator(Modifier.fillMaxWidth())
                     Row(verticalAlignment = Alignment.CenterVertically) {

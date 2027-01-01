@@ -3,12 +3,10 @@ package app.bulls.downloadmanager.ui
 import android.view.accessibility.AccessibilityManager
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -19,23 +17,23 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import app.bulls.downloadmanager.browser.PageBars
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
-/** Without the space for the phone's own navigation below it. */
-internal val BOTTOM_BAR = 52.dp
-
 /**
- * The address bar and the bottom bar, which go away while the user scrolls down a page.
+ * The address bar, which goes away while the user scrolls down a page.
  *
- * While they move, only pictures on the graphics chip move. The page gets its new height exactly once: before the bars
- * leave, behind them, or after they have come back. So the page is not laid out again with every step, and no empty strip
- * appears where a bar was.
+ * While it moves, only a picture on the graphics chip moves. The page gets its new height exactly once: before the bar
+ * leaves, behind it, or after it has come back. So the page is not laid out again with every step, and no empty strip
+ * appears where the bar was.
  */
 @Stable
 class HidingBars(private val scope: CoroutineScope, private val accessibility: AccessibilityManager?) : PageBars {
@@ -51,7 +49,7 @@ class HidingBars(private val scope: CoroutineScope, private val accessibility: A
     var isInFront = false
         set(value) {
             field = value
-            if (!value) show()
+            if (!value) leaveImmersive()
         }
 
     /** Something in the browser needs the bars, or there is no page to scroll. */
@@ -60,6 +58,10 @@ class HidingBars(private val scope: CoroutineScope, private val accessibility: A
             field = value
             if (value) show()
         }
+
+    /** Nothing but the page, until the user leaves this mode. */
+    var isImmersive by mutableStateOf(false)
+        private set
 
     // Written while the page is measured.
     internal var above = 0
@@ -80,8 +82,20 @@ class HidingBars(private val scope: CoroutineScope, private val accessibility: A
         move(1f)
     }
 
+    fun enterImmersive() {
+        isImmersive = true
+        wantsHidden = true
+        isExpanded = true
+        move(1f)
+    }
+
+    fun leaveImmersive() {
+        isImmersive = false
+        show()
+    }
+
     override fun show() {
-        if (!wantsHidden) return
+        if (!wantsHidden || isImmersive) return
         wantsHidden = false
         move(0f)
     }
@@ -89,6 +103,7 @@ class HidingBars(private val scope: CoroutineScope, private val accessibility: A
     /** Without a movement, for a page that was not there before. */
     fun showAtOnce() {
         moving?.cancel()
+        isImmersive = false
         wantsHidden = false
         hidden = 0f
         isExpanded = false
@@ -97,7 +112,7 @@ class HidingBars(private val scope: CoroutineScope, private val accessibility: A
     private fun move(target: Float) {
         moving?.cancel()
         moving = scope.launch {
-            animate(hidden, target, animationSpec = tween(MOVE, easing = Motion.arrive)) { value, _ -> hidden = value }
+            animate(hidden, target, animationSpec = tween(Motion.time(MOVE), easing = Motion.arrive)) { value, _ -> hidden = value }
             if (target == 0f) isExpanded = false
         }
     }
@@ -108,38 +123,45 @@ class HidingBars(private val scope: CoroutineScope, private val accessibility: A
 }
 
 /**
- * The address bar above and the page below it. Both reach to the lower edge of the screen, and [bottomBar] says how much
- * of that the bottom bar covers, together with the phone's own navigation. [staying] is the part of it that does not
- * leave: the small player.
+ * The address bar and the page. Both reach to the lower edge of the screen, and [bottomBar] says how much of that the
+ * bottom bar covers, together with the phone's own navigation. [staying] is the part of it that does not leave: the small
+ * player. With [atBottom] the address bar stands on the bottom bar, else above the page. [back] is the glass behind it.
  */
 @Composable
-fun BrowserFrame(bars: HidingBars, bottomBar: Dp, staying: Dp, navigation: WindowInsets, keyboard: WindowInsets, page: @Composable () -> Unit, top: @Composable () -> Unit) {
-    val color = MaterialTheme.colorScheme.background
+fun BrowserFrame(bars: HidingBars, bottomBar: Dp, staying: Dp, navigation: WindowInsets, keyboard: WindowInsets, atBottom: Boolean, back: Modifier, reflection: BarReflection, page: @Composable () -> Unit, address: @Composable () -> Unit) {
     Layout(
         content = {
             Box(Modifier.fillMaxSize()) { page() }
-            Box(Modifier.fillMaxWidth().background(color)) { top() }
+            Box(Modifier.fillMaxWidth().then(back)) { address() }
         },
         // The address bar leaves below the clock and the battery. Their strip keeps its plain colour.
-        modifier = Modifier.fillMaxSize().clipToBounds(),
-    ) { (pageItem, topItem), limits ->
+        modifier = Modifier.fillMaxSize().clipToBounds().onGloballyPositioned { reflection.top = it.positionInWindow().y.roundToInt() },
+    ) { (pageItem, addressItem), limits ->
         val width = limits.maxWidth
         val height = limits.maxHeight
         val isExpanded = bars.isExpanded
-        val topPart = topItem.measure(Constraints(minWidth = width, maxWidth = width, maxHeight = height))
+        val bar = addressItem.measure(Constraints(minWidth = width, maxWidth = width, maxHeight = height))
         val covered = bottomBar.roundToPx()
         val phone = navigation.getBottom(this).coerceAtMost(covered)
-        bars.above = topPart.height
+        bars.above = bar.height
         // What stays at the lower edge when the bars are gone.
         val rest = (phone + staying.roundToPx()).coerceAtMost(covered)
         bars.below = covered - rest
         // The keyboard changes the height once, not with every step of its movement.
         val under = maxOf(if (isExpanded) rest else covered, keyboard.getBottom(this))
-        val above = if (isExpanded) 0 else topPart.height
-        val pagePart = pageItem.measure(Constraints.fixed(width, (height - above - under).coerceAtLeast(0)))
+        val taken = if (isExpanded) 0 else bar.height
+        val pagePart = pageItem.measure(Constraints.fixed(width, (height - taken - under).coerceAtLeast(0)))
         layout(width, height) {
-            pagePart.placeWithLayer(0, above) { translationY = if (isExpanded) topPart.height * (1f - bars.hidden) else 0f }
-            topPart.placeWithLayer(0, 0) { translationY = -topPart.height * bars.hidden }
+            if (atBottom) {
+                pagePart.place(0, 0)
+                val y = height - maxOf(covered, keyboard.getBottom(this@Layout)) - bar.height
+                reflection.below = y
+                // Behind the bottom bar and out of the screen.
+                bar.placeWithLayer(0, y) { translationY = (height - y) * bars.hidden }
+            } else {
+                pagePart.placeWithLayer(0, taken) { translationY = if (isExpanded) bar.height * (1f - bars.hidden) else 0f }
+                bar.placeWithLayer(0, 0) { translationY = -bar.height * bars.hidden }
+            }
         }
     }
 }
@@ -147,8 +169,3 @@ fun BrowserFrame(bars: HidingBars, bottomBar: Dp, staying: Dp, navigation: Windo
 /** For buttons at the lower edge of the page. They stay above the bottom bar, and go down together with it. */
 fun Modifier.aboveBottomBar(bars: HidingBars): Modifier = graphicsLayer { translationY = if (bars.isExpanded) -bars.gain * (1f - bars.hidden) else 0f }
 
-/** For the small player above the bottom bar. It goes down into the place of the bar and stays there. */
-fun Modifier.sinksIntoBottomBar(bars: HidingBars): Modifier = graphicsLayer { translationY = BOTTOM_BAR.toPx() * bars.hidden }
-
-/** For the bottom bar itself. */
-fun Modifier.leavesDownwards(bars: HidingBars): Modifier = graphicsLayer { translationY = size.height * bars.hidden }

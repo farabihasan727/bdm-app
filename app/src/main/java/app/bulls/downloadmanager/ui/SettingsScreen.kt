@@ -4,37 +4,40 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.activity.compose.BackHandler
+import androidx.annotation.DrawableRes
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
-import kotlinx.coroutines.delay
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,290 +45,334 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.bulls.downloadmanager.BuildConfig
 import app.bulls.downloadmanager.Graph
 import app.bulls.downloadmanager.R
 import app.bulls.downloadmanager.data.AppSettings
+import app.bulls.downloadmanager.data.DataSaver
+import app.bulls.downloadmanager.data.LightTime
+import app.bulls.downloadmanager.data.SaverTime
 import app.bulls.downloadmanager.data.SearchEngine
 import app.bulls.downloadmanager.data.SettingsStore
-import app.bulls.downloadmanager.data.ThemeMode
 import app.bulls.downloadmanager.extractor.ShareAndClipboardHandler
-import app.bulls.downloadmanager.extractor.friendlyError
 import app.bulls.downloadmanager.util.ErrorLog
 import app.bulls.downloadmanager.util.formatBytes
 import java.io.IOException
-import kotlin.math.roundToInt
-import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-@Composable
-fun SettingsScreen(settings: AppSettings, onBack: () -> Unit) {
-    BackHandler { onBack() }
+/** The pages of the settings. Each one has its own subject, so nobody has to search one long list. */
+enum class SettingsPlace(val label: String, @DrawableRes val icon: Int) {
+    APPEARANCE("Appearance", R.drawable.ic_palette),
+    GESTURES("Gestures", R.drawable.ic_gesture),
+    BROWSING("Browsing", R.drawable.ic_globe),
+    EXTENSIONS("Extensions", R.drawable.ic_extension),
+    PRIVACY("Privacy and ads", R.drawable.ic_shield),
+    SAVING("Data and battery", R.drawable.ic_battery),
+    DOWNLOADS("Downloads", R.drawable.ic_download),
+    NOTIFICATIONS("Notifications", R.drawable.ic_notifications),
+    HELP("Updates and help", R.drawable.ic_info),
+    DEVELOPER("Developer options", R.drawable.ic_code),
+}
 
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            SlimIconButton(R.drawable.ic_back, "Back") { onBack() }
-            Text("Settings", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.titleLarge)
+/** [start] is the page to open at once. Then Back leaves the settings, because the user never saw the overview. */
+@Composable
+fun SettingsScreen(settings: AppSettings, start: SettingsPlace?, onAbout: () -> Unit, onUpdate: () -> Unit, onShare: () -> Unit, onOpen: (String) -> Unit, onBack: () -> Unit) {
+    var place by rememberSaveable { mutableStateOf(start) }
+    val overview = rememberScrollState()
+    val leave: () -> Unit = { if (start != null) onBack() else place = null }
+    AnimatedContent(
+        place,
+        Modifier.fillMaxSize(),
+        transitionSpec = {
+            // Deeper comes from the right, and the way back goes there.
+            val way = if (targetState != null) 1 else -1
+            (fadeIn(tween(Motion.MEDIUM)) + slideInHorizontally(tween(Motion.MEDIUM, easing = Motion.arrive)) { way * it / 8 }) togetherWith fadeOut(tween(Motion.LEAVE))
+        },
+        label = "settings",
+    ) { shown ->
+        when (shown) {
+            null -> Overview(settings, overview, onBack) { place = it }
+            SettingsPlace.APPEARANCE -> AppearanceScreen(settings.look, settings.controls, settings.pageMode, leave)
+            SettingsPlace.GESTURES -> GesturesScreen(settings.controls, leave)
+            SettingsPlace.BROWSING -> BrowsingSettings(settings, leave)
+            SettingsPlace.EXTENSIONS -> ExtensionsScreen(onOpen, leave)
+            SettingsPlace.PRIVACY -> PrivacySettings(settings, leave)
+            SettingsPlace.SAVING -> SavingSettings(settings, leave)
+            SettingsPlace.DOWNLOADS -> DownloadSettings(settings, leave)
+            SettingsPlace.NOTIFICATIONS -> {
+                BackHandler(onBack = leave)
+                SettingsPage(SettingsPlace.NOTIFICATIONS.label, leave) { NotificationOptions(settings.notifications) }
+            }
+            SettingsPlace.DEVELOPER -> DeveloperScreen(settings.developer, leave)
+            SettingsPlace.HELP -> HelpSettings(settings, onAbout, onUpdate, onShare, leave)
         }
-        SettingsList(settings, Modifier.weight(1f))
     }
 }
 
 @Composable
-private fun SettingsList(settings: AppSettings, modifier: Modifier) {
-    val store = Graph.settings
-    val scope = rememberCoroutineScope()
+private fun Overview(settings: AppSettings, scroll: ScrollState, onBack: () -> Unit, onOpen: (SettingsPlace) -> Unit) {
+    BackHandler(onBack = onBack)
+    val look = Graph.lookEditor.current(settings.look)
+    val controls = Graph.controlsEditor.current(settings.controls)
+    Column(Modifier.fillMaxSize()) {
+        SettingsHeader("Settings", onBack)
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(vertical = 8.dp)) {
+            SettingsPlace.entries.forEach { place ->
+                val now = when (place) {
+                    SettingsPlace.APPEARANCE -> "${look.mode.label}, ${describe(look)}. Colours, bar, text and shapes"
+                    SettingsPlace.GESTURES -> if (controls.gestures.size == 1) "1 drawn on pages, and swipes on the bar" else "${controls.gestures.size} drawn on pages, and swipes on the bar"
+                    SettingsPlace.BROWSING -> "${settings.searchEngine.label}, tabs, sound and scrolling"
+                    SettingsPlace.EXTENSIONS -> if (settings.extensionsOn.isEmpty()) "Small programs that change websites" else "${settings.extensionsOn.size} on"
+                    SettingsPlace.PRIVACY -> "Ad blocker ${if (settings.adBlock) "on" else "off"}, pop-ups, Secure DNS, clear data"
+                    SettingsPlace.SAVING -> "Data saver: ${settings.dataSaver.time.label.lowercase()}. Light mode: ${settings.light.label.lowercase()}"
+                    SettingsPlace.DOWNLOADS -> "${settings.parallelDownloads} at the same time, location, subtitles"
+                    SettingsPlace.NOTIFICATIONS -> if (settings.notifications.isOn) "On" else "Off"
+                    SettingsPlace.DEVELOPER -> "Console, network, page source and identity"
+                    SettingsPlace.HELP -> "Version ${BuildConfig.VERSION_NAME}, error report, licences"
+                }
+                PlaceRow(place, now) { onOpen(place) }
+            }
+        }
+    }
+}
 
-    Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-        Setting("Theme") {
-            Options(ThemeMode.entries, settings.theme, { it.label }) { scope.launch { store.setTheme(it) } }
+@Composable
+private fun PlaceRow(place: SettingsPlace, now: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Box(Modifier.size(44.dp).background(MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.shapes.medium), contentAlignment = Alignment.Center) {
+            AppIcon(place.icon, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+        }
+        Column(Modifier.weight(1f)) {
+            Text(place.label, style = MaterialTheme.typography.titleMedium)
+            Text(now, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+private fun BrowsingSettings(settings: AppSettings, onBack: () -> Unit) {
+    val store = Graph.settings
+    val editor = Graph.controlsEditor
+    val controls = editor.current(settings.controls)
+    BackHandler(onBack = onBack)
+    SettingsPage(SettingsPlace.BROWSING.label, onBack) {
+        Setting("Search engine") { Options(SearchEngine.entries, settings.searchEngine, { it.label }) { save { store.setSearchEngine(it) } } }
+        HorizontalDivider()
+        SwitchSetting("Stack tabs of the same website", "In the tab overview they become one stack. A tap opens it.", controls.groupTabs) { editor.keep(settings.controls, controls.copy(groupTabs = it)) }
+        SwitchSetting("Background sound", "Music and speech go on when the screen is off or another app is open.", settings.backgroundPlay) { save { store.setBackgroundPlay(it) } }
+        SwitchSetting("Smoothest scrolling", "Uses the highest speed of a 90 or 120 Hz screen. Costs some battery, and rests while a video or battery saver is on.", settings.smoothScrolling) {
+            save { store.setSmoothScrolling(it) }
+        }
+    }
+}
+
+@Composable
+private fun PrivacySettings(settings: AppSettings, onBack: () -> Unit) {
+    val store = Graph.settings
+    BackHandler(onBack = onBack)
+    SettingsPage(SettingsPlace.PRIVACY.label, onBack) {
+        Group("Ads") {
+            SwitchSetting("Ad blocker", "Filters ads and trackers, and removes ads from YouTube. Open pages change when you reload them. For one site only, tap the small sliders in the address field.", settings.adBlock) {
+                save { store.setAdBlock(it) }
+            }
+            val rules by Graph.adBlocker.ruleCount.collectAsState()
+            val youTubeScript by Graph.adBlocker.youTube.script.collectAsState()
+            UpdateRow("Filter list", "$rules rules from EasyList. YouTube script ${youTubeScript?.version ?: "not ready"}. Update both if YouTube stops playing.") {
+                Graph.adBlocker.update()
+                try {
+                    "Filter list updated. YouTube script ${Graph.adBlocker.youTube.updateFromGitHub()}"
+                } catch (e: IOException) {
+                    "Filter list updated. YouTube script not changed: ${e.message}"
+                }
+            }
+            SwitchSetting("Block pop-ups", "Stops pages from opening ad windows. You can still open a blocked one.", settings.blockPopups) { save { store.setBlockPopups(it) } }
         }
         HorizontalDivider()
-        NumberSetting("Downloads at the same time", null, settings.parallelDownloads, 1, SettingsStore.MAX_PARALLEL) { scope.launch { store.setParallelDownloads(it) } }
-        SwitchSetting("Wi-Fi only", "Downloads wait when only mobile data is available.", settings.wifiOnly) {
-            scope.launch { store.setWifiOnly(it) }
+        Group("Privacy") {
+            var choosingDns by remember { mutableStateOf(false) }
+            ButtonSetting(
+                "Secure DNS (DoH)",
+                "${settings.doh.provider.label}${if (settings.doh.isOn && settings.doh.stronger) ", stronger mode" else ""}. Gets past blocks of your internet provider without slowing down.",
+                "Change",
+            ) { choosingDns = true }
+            if (choosingDns) SecureDnsSheet(settings.doh) { choosingDns = false }
+            SwitchSetting("Block screenshots in incognito", "Also hides incognito pages in the recent apps list.", settings.blockIncognitoScreenshots) { save { store.setBlockIncognitoScreenshots(it) } }
+            var clearing by remember { mutableStateOf(false) }
+            ButtonSetting("Clear browsing data", "History, cookies, and saved files of pages. You choose what goes.", "Clear") { clearing = true }
+            if (clearing) ClearDataDialog { clearing = false }
         }
-        val pickFolder = rememberFolderPicker()
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Column(Modifier.weight(1f)) {
-                Text("Download location", style = MaterialTheme.typography.titleMedium)
-                Note("${Graph.storage.folderLabel(settings)}. On an SD card, make or choose a folder: Android does not allow the card itself.")
-            }
-            if (settings.saveFolder != null) TextButton(onClick = { scope.launch { store.setSaveFolder(null) } }) { Text("Reset") }
-            FilledTonalButton(onClick = pickFolder) { Text("Change") }
-        }
-        SwitchSetting(
-            "Auto-categorize downloads by file type",
-            "Puts new files into Videos, Music, Documents, APKs, Compressed, Images or Others.",
-            settings.sortByType,
-        ) { scope.launch { store.setSortByType(it) } }
-        SwitchSetting(
-            "Save subtitles with videos",
-            "Chooses subtitles by itself when a video has them, in the language you used last, else Bangla or English. You can change it before each download.",
-            settings.autoSubtitles,
-        ) { scope.launch { store.setAutoSubtitles(it) } }
-        var modelBytes by remember { mutableStateOf(0L) }
-        val subtitleJobs by Graph.subtitleMaker.jobs.collectAsState()
-        LaunchedEffect(subtitleJobs.isEmpty()) { modelBytes = Graph.subtitleModels.usedBytes() }
-        if (modelBytes > 0) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Column(Modifier.weight(1f)) {
-                    Text("AI subtitle maker", style = MaterialTheme.typography.titleMedium)
-                    Note("Its models use ${formatBytes(modelBytes)}. Deleted ones are downloaded again when you need them. Your subtitles stay.")
-                }
-                FilledTonalButton(enabled = subtitleJobs.isEmpty(), onClick = {
-                    scope.launch {
-                        Graph.subtitleModels.deleteAll()
-                        modelBytes = Graph.subtitleModels.usedBytes()
-                    }
-                }) { Text("Delete") }
-            }
-        }
-        SwitchSetting(
-            "Auto-detect clipboard links",
-            "Offers to download a link you copied when you open the app. Each link is offered once.",
-            settings.clipboardLinks,
-        ) { scope.launch { store.setClipboardLinks(it) } }
-        val screen = LocalContext.current
-        val inFront = LocalWindowInfo.current.isWindowFocused
-        var runsFreely by remember { mutableStateOf(Graph.device.mayRunFreely) }
-        var isAsked by remember { mutableStateOf(false) }
-        var isIgnored by remember { mutableStateOf(false) }
-        LaunchedEffect(inFront) {
-            if (!inFront) return@LaunchedEffect
-            // Back from the phone's settings. Some phones need a moment until the change counts.
-            repeat(6) {
-                runsFreely = Graph.device.mayRunFreely
-                if (runsFreely) isAsked = false
-                if (!isAsked) return@LaunchedEffect
-                delay(500)
-            }
-            isAsked = false
-            isIgnored = true
-        }
-        val askPhone = {
-            isAsked = true
-            openBatteryQuestion(screen)
-        }
-        if (isIgnored) {
-            AlertDialog(
-                onDismissRequest = { isIgnored = false },
-                title = { Text("Not active yet") },
-                text = { Text("The phone still limits BULL DOWNLOAD MANAGER in the background. On some phones, such as vivo and iQOO, \"Allow background power usage\" can look selected without being active.\n\nOpen the page again, tap \"Background power smart control\" first, and then \"Allow background power usage\".") },
-                confirmButton = {
-                    TextButton(onClick = {
-                        isIgnored = false
-                        askPhone()
-                    }) { Text("Open again") }
+    }
+}
+
+@Composable
+private fun SavingSettings(settings: AppSettings, onBack: () -> Unit) {
+    val store = Graph.settings
+    val saver = settings.dataSaver
+    val now by Graph.saving.state.collectAsState()
+    fun change(next: DataSaver) = save { store.setDataSaver(next) }
+    BackHandler(onBack = onBack)
+    SettingsPage(SettingsPlace.SAVING.label, onBack) {
+        Group("Data saver") {
+            Options(SaverTime.entries, saver.time, { it.label }) { change(saver.copy(time = it)) }
+            Note(
+                when {
+                    saver.time == SaverTime.OFF -> "Pages load everything."
+                    now.data != null -> "On now. Pages change when they load again. In compatibility mode a site still gets everything."
+                    else -> "Resting, because you are on Wi-Fi."
                 },
-                dismissButton = { TextButton(onClick = { isIgnored = false }) { Text("Close") } },
+            )
+            val isUsed = saver.time != SaverTime.OFF
+            SwitchSetting("Videos wait for a tap", "Nothing plays or loads by itself.", saver.noAutoplay, isUsed) { change(saver.copy(noAutoplay = it)) }
+            SwitchSetting("Letters of the phone", "Leaves out the fonts that pages bring along.", saver.noFonts, isUsed) { change(saver.copy(noFonts = it)) }
+            SwitchSetting("No pictures", "Saves the most. \"Show pictures\" in the menu loads them for one tab.", saver.noPictures, isUsed) { change(saver.copy(noPictures = it)) }
+        }
+        HorizontalDivider()
+        Group("Light mode") {
+            Options(LightTime.entries, settings.light, { it.label }) { save { store.setLight(it) } }
+            Note(
+                (if (now.isLight) "On now. " else "") +
+                    "Only the open page stays in memory, the bar stops mirroring the page, scrolling uses the usual speed, and videos are not looked up before you ask.",
             )
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Column(Modifier.weight(1f)) {
-                Text("Downloads with the screen off", style = MaterialTheme.typography.titleMedium)
-                Note(if (runsFreely) "Allowed. Long downloads can finish while the phone sleeps." else "Android may stop long downloads. Allow BULL DOWNLOAD MANAGER to keep running.")
+    }
+}
+
+@Composable
+private fun DownloadSettings(settings: AppSettings, onBack: () -> Unit) {
+    val store = Graph.settings
+    BackHandler(onBack = onBack)
+    SettingsPage(SettingsPlace.DOWNLOADS.label, onBack) {
+        Group("Files") {
+            val context = LocalContext.current
+            val pickFolder = rememberFolderPicker()
+            val path = remember(settings.saveFolder) { Graph.storage.fullPath(settings) }
+            ButtonSetting("Download location", "$path. On an SD card, make or choose a folder: Android does not allow the card itself.", "Change", onClick = pickFolder)
+            Row {
+                TextButton(onClick = { openFolder(context, settings) }) { Text("Open folder") }
+                if (settings.saveFolder != null) TextButton(onClick = { save { store.setSaveFolder(null) } }) { Text("Use the usual folder") }
             }
-            FilledTonalButton(onClick = { if (runsFreely) screen.startActivity(Graph.device.appSettings()) else askPhone() }) {
-                Text(if (runsFreely) "Settings" else "Allow")
-            }
-        }
-        SwitchSetting(
-            "Find qualities automatically",
-            "Starts reading as soon as a video opens on YouTube, Facebook and similar sites. Uses some battery.",
-            settings.autoQualities,
-        ) { scope.launch { store.setAutoQualities(it) } }
-        SwitchSetting(
-            "Turbo for social links",
-            "Uses aria2c for YouTube and similar links. Turn it off if downloads fail.",
-            settings.turbo,
-        ) { scope.launch { store.setTurbo(it) } }
-        HorizontalDivider()
-        var choosingDns by remember { mutableStateOf(false) }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Column(Modifier.weight(1f)) {
-                Text("Secure DNS (DoH)", style = MaterialTheme.typography.titleMedium)
-                Note("${settings.doh.provider.label}${if (settings.doh.isOn && settings.doh.stronger) ", stronger mode" else ""}. Bypasses ISP DNS blocks without slowing down speed.")
-            }
-            FilledTonalButton(onClick = { choosingDns = true }) { Text("Change") }
-        }
-        if (choosingDns) SecureDnsSheet(settings.doh) { choosingDns = false }
-        SwitchSetting("Block ads", "Filters ads and trackers with EasyList, and removes ads from YouTube. If YouTube stops playing, update the filter list or allow ads there from the browser menu.", settings.adBlock) {
-            scope.launch { store.setAdBlock(it) }
-        }
-        val rules by Graph.adBlocker.ruleCount.collectAsState()
-        val youTubeScript by Graph.adBlocker.youTube.script.collectAsState()
-        UpdateRow("Filter list", "$rules rules. YouTube script ${youTubeScript?.version ?: "not ready"}") {
-            Graph.adBlocker.update()
-            try {
-                "Filter list updated. YouTube script ${Graph.adBlocker.youTube.updateFromGitHub()}"
-            } catch (e: IOException) {
-                "Filter list updated. YouTube script not changed: ${e.message}"
-            }
-        }
-        SwitchSetting("Block pop-ups", "Stops pages from opening ad windows. You can still open a blocked one.", settings.blockPopups) {
-            scope.launch { store.setBlockPopups(it) }
-        }
-        SwitchSetting("Background sound", "Music and speech go on when the screen is off or another app is open.", settings.backgroundPlay) {
-            scope.launch { store.setBackgroundPlay(it) }
-        }
-        SwitchSetting("Smoothest scrolling", "Uses the highest speed of a 90 or 120 Hz screen. Costs some battery, and rests while a video or battery saver is on.", settings.smoothScrolling) {
-            scope.launch { store.setSmoothScrolling(it) }
-        }
-        SwitchSetting("Block screenshots in incognito", "Also hides incognito pages in the recent apps list.", settings.blockIncognitoScreenshots) {
-            scope.launch { store.setBlockIncognitoScreenshots(it) }
-        }
-        Setting("Search engine") {
-            Options(SearchEngine.entries, settings.searchEngine, { it.label }) { scope.launch { store.setSearchEngine(it) } }
+            SwitchSetting("Sort files into folders", "Puts new files into Videos, Music, Documents, APKs, Compressed, Images or Others.", settings.sortByType) { save { store.setSortByType(it) } }
         }
         HorizontalDivider()
+        Group("Speed") {
+            NumberSetting("Downloads at the same time", null, settings.parallelDownloads, 1, SettingsStore.MAX_PARALLEL) { save { store.setParallelDownloads(it) } }
+            NumberSetting("Parts for each file", "More parts can be faster. Some servers allow only a few.", settings.threads, 1, SettingsStore.MAX_PARTS) { save { store.setThreads(it) } }
+            SwitchSetting("Turbo for social links", "Uses aria2c for YouTube and similar links. Turn it off if downloads fail.", settings.turbo) { save { store.setTurbo(it) } }
+            SwitchSetting("Wi-Fi only", "Downloads wait when only mobile data is available.", settings.wifiOnly) { save { store.setWifiOnly(it) } }
+            SleepSetting()
+        }
+        HorizontalDivider()
+        Group("Videos and links") {
+            SwitchSetting("Find qualities automatically", "Starts reading as soon as a video opens on YouTube, Facebook and similar sites. Uses some battery.", settings.autoQualities) { save { store.setAutoQualities(it) } }
+            SwitchSetting("Save subtitles with videos", "In the language you used last, else Bangla or English. You can change it before each download.", settings.autoSubtitles) { save { store.setAutoSubtitles(it) } }
+            SubtitleModels()
+            SwitchSetting("Offer copied links", "Asks once to download a link you copied, when you open the app.", settings.clipboardLinks) { save { store.setClipboardLinks(it) } }
+        }
+    }
+}
+
+@Composable
+private fun SubtitleModels() {
+    val scope = rememberCoroutineScope()
+    var bytes by remember { mutableStateOf(0L) }
+    val jobs by Graph.subtitleMaker.jobs.collectAsState()
+    LaunchedEffect(jobs.isEmpty()) { bytes = Graph.subtitleModels.usedBytes() }
+    if (bytes > 0) {
+        ButtonSetting("AI subtitle maker", "Its models use ${formatBytes(bytes)}. Deleted ones are downloaded again when you need them. Your subtitles stay.", "Delete", isEnabled = jobs.isEmpty()) {
+            scope.launch {
+                Graph.subtitleModels.deleteAll()
+                bytes = Graph.subtitleModels.usedBytes()
+            }
+        }
+    }
+}
+
+/** Whether Android lets the app run while the phone sleeps. Only the phone's own page can change that. */
+@Composable
+private fun SleepSetting() {
+    val context = LocalContext.current
+    val inFront = LocalWindowInfo.current.isWindowFocused
+    var runsFreely by remember { mutableStateOf(Graph.device.mayRunFreely) }
+    var isAsked by remember { mutableStateOf(false) }
+    var isIgnored by remember { mutableStateOf(false) }
+    LaunchedEffect(inFront) {
+        if (!inFront) return@LaunchedEffect
+        // Back from the phone's settings. Some phones need a moment until the change counts.
+        repeat(6) {
+            runsFreely = Graph.device.mayRunFreely
+            if (runsFreely) isAsked = false
+            if (!isAsked) return@LaunchedEffect
+            delay(500)
+        }
+        isAsked = false
+        isIgnored = true
+    }
+    val askPhone = {
+        isAsked = true
+        openBatteryQuestion(context)
+    }
+    if (isIgnored) {
+        AlertDialog(
+            onDismissRequest = { isIgnored = false },
+            title = { Text("Not active yet") },
+            text = { Text("The phone still limits Bull Browser in the background. On some phones, such as vivo and iQOO, \"Allow background power usage\" can look selected without being active.\n\nOpen the page again, tap \"Background power smart control\" first, and then \"Allow background power usage\".") },
+            confirmButton = {
+                TextButton(onClick = {
+                    isIgnored = false
+                    askPhone()
+                }) { Text("Open again") }
+            },
+            dismissButton = { TextButton(onClick = { isIgnored = false }) { Text("Close") } },
+        )
+    }
+    ButtonSetting(
+        "Downloads with the screen off",
+        if (runsFreely) "Allowed. Long downloads can finish while the phone sleeps." else "Android may stop long downloads. Allow Bull Browser to keep running.",
+        if (runsFreely) "Settings" else "Allow",
+    ) { if (runsFreely) context.startActivity(Graph.device.appSettings()) else askPhone() }
+}
+
+@Composable
+private fun HelpSettings(settings: AppSettings, onAbout: () -> Unit, onUpdate: () -> Unit, onShare: () -> Unit, onBack: () -> Unit) {
+    val context = LocalContext.current
+    BackHandler(onBack = onBack)
+    SettingsPage(SettingsPlace.HELP.label, onBack) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Image(painterResource(R.drawable.logo), null, Modifier.size(56.dp))
+            Column {
+                Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge)
+                Note("Version ${BuildConfig.VERSION_NAME}")
+            }
+        }
+        ButtonSetting("New versions", "Looks for a newer Bull Browser.", "Check", onClick = onUpdate)
         var version by remember { mutableStateOf("") }
         LaunchedEffect(settings.lastYtDlpUpdate) { version = Graph.ytDlp.version() ?: "Not ready" }
-        UpdateRow("yt-dlp", version.ifEmpty { "Checking" }) {
+        UpdateRow("Video sites", "yt-dlp ${version.ifEmpty { "is being checked" }}. Update it when a video site stops working.") {
             Graph.ytDlp.update()
             "yt-dlp is up to date"
         }
-        val context = LocalContext.current
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Column(Modifier.weight(1f)) {
-                Text("Error report", style = MaterialTheme.typography.titleMedium)
-                Note("Copies recent errors as text. It can include links you opened, but never incognito links.")
-            }
-            FilledTonalButton(onClick = {
-                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                clipboard.setPrimaryClip(ClipData.newPlainText(ShareAndClipboardHandler.OWN_LABEL, "BULL DOWNLOAD MANAGER ${BuildConfig.VERSION_NAME}, yt-dlp $version\n\n${ErrorLog.text()}"))
-                Graph.tabs.message = "Error report copied"
-            }) { Text("Copy") }
-        }
         HorizontalDivider()
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Image(painterResource(R.drawable.logo), null, Modifier.size(56.dp))
-            Column {
-                Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleSmall)
-                Text("Version ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall)
-            }
+        ButtonSetting("Error report", "Copies recent errors as text. It can include links you opened, but never incognito links.", "Copy") {
+            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(ClipData.newPlainText(ShareAndClipboardHandler.OWN_LABEL, "Bull Browser ${BuildConfig.VERSION_NAME}, yt-dlp $version\n\n${ErrorLog.text()}"))
+            Graph.tabs.message = "Error report copied"
         }
-        Text(
-            "Download only videos you have permission to save.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        ButtonSetting("Share Bull Browser", "Sends the app itself to a friend.", "Share", onClick = onShare)
+        ButtonSetting("About and licences", "Who made it, and the free software inside.", "Open", onClick = onAbout)
+        Note("Download only videos you have permission to save.")
     }
 }
 
-@Composable
-private fun Setting(title: String, content: @Composable () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(title, style = MaterialTheme.typography.titleMedium)
-        content()
-    }
+/** The choice is saved even when the page closes in the same moment. */
+private fun save(change: suspend () -> Unit) {
+    Graph.scope.launch { change() }
 }
-
-@Composable
-private fun <T> Options(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-        options.forEachIndexed { index, option ->
-            SegmentedButton(option == selected, { onSelect(option) }, SegmentedButtonDefaults.itemShape(index, options.size)) {
-                Text(label(option), maxLines = 1)
-            }
-        }
-    }
-}
-
-@Composable
-private fun NumberSetting(title: String, note: String?, value: Int, min: Int, max: Int, onChange: (Int) -> Unit) {
-    var position by remember(value) { mutableFloatStateOf(value.toFloat()) }
-    Setting("$title: ${position.roundToInt()}") {
-        if (note != null) Note(note)
-        Slider(
-            value = position,
-            onValueChange = { position = it },
-            onValueChangeFinished = { onChange(position.roundToInt()) },
-            valueRange = min.toFloat()..max.toFloat(),
-            steps = max - min - 1,
-        )
-    }
-}
-
-@Composable
-private fun SwitchSetting(title: String, note: String, value: Boolean, onChange: (Boolean) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            Note(note)
-        }
-        Switch(value, onChange)
-    }
-}
-
-@Composable
-private fun UpdateRow(title: String, detail: String, update: suspend () -> String) {
-    val scope = rememberCoroutineScope()
-    var busy by remember { mutableStateOf(false) }
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            Note(detail)
-        }
-        FilledTonalButton(enabled = !busy, onClick = {
-            scope.launch {
-                busy = true
-                Graph.tabs.message = try {
-                    update()
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: IOException) {
-                    friendlyError(e.message)
-                } catch (e: Exception) {
-                    friendlyError(e.message)
-                } finally {
-                    busy = false
-                }
-            }
-        }) { Text(if (busy) "Updating" else "Update") }
-    }
-}
-
-@Composable
-private fun Note(text: String) = Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

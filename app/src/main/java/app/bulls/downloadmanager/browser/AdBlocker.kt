@@ -6,6 +6,7 @@ import app.bulls.downloadmanager.data.SettingsStore
 import app.bulls.downloadmanager.util.hostOf
 import java.io.File
 import java.io.IOException
+import app.bulls.downloadmanager.util.SoonReady
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -24,18 +25,18 @@ class AdBlocker(
     private val http: OkHttpClient,
     private val settings: SettingsStore,
     val youTube: YouTubeAdBlockScriptManager,
+    private val sites: SiteControls,
     private val scope: CoroutineScope,
 ) {
-    @Volatile
-    private var engine = FilterEngine(emptySequence())
+    private val filter = SoonReady(FilterEngine(emptySequence()))
 
     @Volatile
     private var config = AppSettings()
 
-    /** The script for YouTube pages, or null while ads are allowed there. */
-    val youTubeScript: Flow<YouTubeScript?> = combine(settings.flow, youTube.script) { current, script ->
-        script.takeIf { current.adBlock && YOUTUBE_NAMES.none { it in current.adBlockOffHosts } }
-    }.distinctUntilChanged()
+    /** The script for YouTube pages, or null while the ad blocker is off. [mayChangeYouTube] says whether a tab gets it. */
+    val youTubeScript: Flow<YouTubeScript?> = combine(settings.flow, youTube.script) { current, script -> script.takeIf { current.adBlock } }.distinctUntilChanged()
+
+    fun mayChangeYouTube(isIncognito: Boolean): Boolean = YOUTUBE_NAMES.all { sites.of(isIncognito).blocksAds(it) }
     val ruleCount = MutableStateFlow(0)
     private val folder = File(context.filesDir, "filters")
 
@@ -59,21 +60,24 @@ class AdBlocker(
         }
     }
 
-    fun isOffFor(pageHost: String) = !config.adBlock || pageHost.removePrefix("www.") in config.adBlockOffHosts
+    private fun isOffFor(pageHost: String, isIncognito: Boolean) = !config.adBlock || !sites.of(isIncognito).blocksAds(pageHost)
 
-    val blockPopups: Boolean get() = config.blockPopups
+    fun blocksPopups(pageHost: String, isIncognito: Boolean): Boolean = config.blockPopups && !sites.of(isIncognito).isCompatible(pageHost)
 
     /** True when a whole page belongs to an ad network. */
-    fun isAdPage(address: String, pageHost: String): Boolean {
-        if (isOffFor(pageHost)) return false
+    fun isAdPage(address: String, pageHost: String, isIncognito: Boolean): Boolean {
+        if (isOffFor(pageHost, isIncognito)) return false
         val url = TranslateProxy.original(address)
         val host = hostOf(url)
-        return host.isNotEmpty() && engine.shouldBlock(url, host, pageHost, ResourceType.SUBDOCUMENT)
+        return host.isNotEmpty() && filter.now.shouldBlock(url, host, pageHost, ResourceType.SUBDOCUMENT)
     }
 
-    /** [pageHost] is the real site, also while Google Translate shows it. */
-    fun shouldBlock(address: String, pageHost: String, accept: String?): Boolean {
-        if (isOffFor(pageHost)) return false
+    /**
+     * [pageHost] is the real site, also while Google Translate shows it. Not for the main thread: the first page after the
+     * start of the app waits here until the filter is read, or its ads would slip through.
+     */
+    fun shouldBlock(address: String, pageHost: String, accept: String?, isIncognito: Boolean = false): Boolean {
+        if (isOffFor(pageHost, isIncognito)) return false
         val url = TranslateProxy.original(address)
         val host = hostOf(url)
         if (host.isEmpty()) return false
@@ -82,7 +86,7 @@ class AdBlocker(
             YouTubeVerdict.BLOCK -> return true
             YouTubeVerdict.NOT_YOUTUBE -> Unit
         }
-        return engine.shouldBlock(url, host, pageHost, FilterEngine.guessType(url, accept))
+        return filter.await(START_MILLISECONDS).shouldBlock(url, host, pageHost, FilterEngine.guessType(url, accept))
     }
 
     suspend fun update() {
@@ -110,10 +114,11 @@ class AdBlocker(
             BUILT_IN.forEach { yield("||$it^") }
             for (file in saved) file.bufferedReader().use { reader -> yieldAll(reader.lineSequence()) }
         }
-        engine = FilterEngine(lines).also { ruleCount.value = it.ruleCount }
+        filter.set(FilterEngine(lines).also { ruleCount.value = it.ruleCount })
     }
 
     private companion object {
+        const val START_MILLISECONDS = 2_500L
         val YOUTUBE_NAMES = setOf("youtube.com", "m.youtube.com")
 
         val LISTS = mapOf(

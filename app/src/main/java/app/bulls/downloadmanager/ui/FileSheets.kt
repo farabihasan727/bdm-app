@@ -137,7 +137,7 @@ private fun FileInfo(key: Any, load: suspend () -> FileDetails, loadContent: sus
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Text("File Info", style = MaterialTheme.typography.titleLarge)
+            Text("File info", style = MaterialTheme.typography.titleLarge)
             val info = details
             if (info == null) LinearProgressIndicator(Modifier.fillMaxWidth()) else Facts(info, content)
         }

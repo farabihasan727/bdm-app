@@ -30,6 +30,8 @@ class MediaFinder(
     private val ytDlp: YtDlp,
     private val settings: SettingsStore,
     private val subtitles: SubtitleCache,
+    /** False while data or battery is being saved. Then nothing is read before the user asks. */
+    private val mayPrepare: () -> Boolean = { true },
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val probing = Semaphore(4)
@@ -195,7 +197,7 @@ class MediaFinder(
         tab.searchJob?.cancel()
         tab.searchJob = scope.launch {
             if (automatic) {
-                if (!settings.flow.first().autoQualities) return@launch
+                if (!settings.flow.first().autoQualities || !mayPrepare()) return@launch
                 delay(1200) // Skip pages that are only passed through.
             }
             tab.pageSearch = PageSearch.Loading
