@@ -46,7 +46,7 @@ The APKs appear in `app/build/outputs/apk/release`. They are signed with your ow
 
 ## Publishing a version
 
-Upload a new `BDM.zip`. The workflow puts its files into the repository, builds and signs both APKs, and makes a release with the text of `WHATS_NEW.md`. The download website shows it within five minutes, and the app itself offers it to everyone within a day.
+Upload a new `BDM.zip`. The workflow puts its files into the repository, builds and signs both APKs, and makes a release with the text of `WHATS_NEW.md`. Before writing a new text there, move the old one to `CHANGELOG.md`, under a heading with its version. The download website shows it within five minutes, and the app itself offers it to everyone within a day.
 
 Do not delete old releases: GitHub forgets their download numbers, and the total on the website becomes smaller.
 

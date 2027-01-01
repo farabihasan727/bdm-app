@@ -9,6 +9,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -79,12 +80,19 @@ fun UpdateDialog(close: () -> Unit) {
                     is UpdateState.Unknown, is UpdateState.Checking -> LinearProgressIndicator(Modifier.fillMaxWidth())
                     is UpdateState.Newest -> Text("Version ${BuildConfig.VERSION_NAME}")
                     is UpdateState.Available -> {
-                        state.update.news.forEach { Text("• $it") }
-                        Text("Download: ${formatBytes(state.update.file.bytes)}. Your downloads, vault, passwords and settings stay.")
+                        val update = state.update
+                        update.news.forEach { news ->
+                            Text(if (update.news.size > 1) "New in version ${news.version}" else "What's new", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                            news.points.forEach { Text("• $it") }
+                        }
+                        Text(
+                            if (update.known.isEmpty()) "Download: ${formatBytes(update.file.bytes)}. Your downloads, vault, passwords and settings stay."
+                            else "Download: only ${formatBytes(update.download)}. The other ${formatBytes(update.file.bytes - update.download)} are on your phone already. Your downloads, vault, passwords and settings stay.",
+                        )
                     }
                     is UpdateState.Downloading -> {
                         LinearProgressIndicator(progress = { state.percent / 100f }, modifier = Modifier.fillMaxWidth())
-                        Text("${state.percent}% of ${formatBytes(state.update.file.bytes)}. Keep the app open.")
+                        Text("${state.percent}% of ${formatBytes(state.update.download)}. Keep the app open.")
                     }
                     is UpdateState.Ready -> Text("Android asks before it installs. The first time it also asks you to allow BDM as a source of apps. BDM closes during the installation, and downloads continue when you open it again.")
                     is UpdateState.Failed -> Text(state.message)

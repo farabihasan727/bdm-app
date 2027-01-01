@@ -10,6 +10,7 @@ import androidx.core.content.FileProvider
 import app.bulls.downloadmanager.BuildConfig
 import app.bulls.downloadmanager.data.SettingsStore
 import app.bulls.downloadmanager.subtitle.CheckedDownloader
+import app.bulls.downloadmanager.subtitle.DamagedFileException
 import app.bulls.downloadmanager.util.ErrorLog
 import java.io.File
 import java.io.IOException
@@ -43,6 +44,9 @@ class AppUpdater(
     private val currentCode: Int,
     private val scope: CoroutineScope,
     private val downloader: CheckedDownloader,
+    private val partDownloader: PartDownloader,
+    /** The APK that Android runs this app from. */
+    private val installed: File,
     /** The text of update.json. */
     private val ask: suspend () -> String,
     private val read: (String) -> AppUpdate?,
@@ -84,7 +88,7 @@ class AppUpdater(
         val before = state
         if (!quiet) state = UpdateState.Checking
         val result = try {
-            val update = read(withContext(Dispatchers.IO) { ask() })
+            val update = withContext(Dispatchers.IO) { read(ask())?.let { it.with(InstalledApk.find(installed, it.parts)) } }
             when {
                 update == null -> UpdateState.Newest
                 File(folder, update.file.name).length() == update.file.bytes -> UpdateState.Ready(update)
@@ -125,17 +129,27 @@ class AppUpdater(
         if (folder.usableSpace < update.file.bytes * 2) throw IOException("There is not enough free space. The update needs ${update.file.bytes * 2 / 1_000_000} MB.")
         if (file.length() != update.file.bytes) {
             var tries = 0
+            var known = update.known
+            fun show(done: Long, all: Long) {
+                val percent = if (all <= 0) 100 else (done * 100 / all).toInt()
+                synchronized(lock) {
+                    val now = state
+                    if (now is UpdateState.Downloading && now.percent != percent) state = UpdateState.Downloading(update, percent)
+                }
+            }
             while (true) {
                 try {
-                    downloader.fetch(update.file, folder) { done ->
-                        val percent = (done * 100 / update.file.bytes).toInt()
-                        synchronized(lock) {
-                            val now = state
-                            if (now is UpdateState.Downloading && now.percent != percent) state = UpdateState.Downloading(update, percent)
-                        }
-                    }
+                    if (known.isNotEmpty()) partDownloader.fetch(update.file, known, installed, folder) { show(it, update.download) }
+                    // After the parts, this only compares the checksum of the whole file.
+                    downloader.fetch(update.file, folder) { show(it, update.file.bytes) }
                     break
                 } catch (e: IOException) {
+                    if (known.isNotEmpty() && (e is NoPartsException || e.cause is DamagedFileException)) {
+                        // The short way did not work on this phone. The whole file always does.
+                        ErrorLog.add("Small update", e)
+                        known = emptyList()
+                        continue
+                    }
                     // Without a part there is nothing to continue: no internet at all, or the file was damaged.
                     if (++tries == TRIES || !File(folder, file.name + CheckedDownloader.PART).exists()) throw e
                     delay(retryDelay * tries)
@@ -181,15 +195,17 @@ class AppUpdater(
                 BuildConfig.VERSION_CODE,
                 scope,
                 CheckedDownloader(http),
+                PartDownloader(http),
+                File(context.applicationInfo.sourceDir),
                 ask = {
                     http.newCall(Request.Builder().url(address).header("Cache-Control", "no-cache").build()).execute().use { response ->
                         // No release yet, or one from before there was an update.json.
                         if (response.code == 404) throw IOException("There is no information about new versions yet.")
                         if (!response.isSuccessful) throw IOException(NO_ANSWER)
-                        response.peekBody(64 * 1024).string()
+                        response.peekBody(512 * 1024).string()
                     }
                 },
-                read = { UpdateFile.read(it, BuildConfig.VERSION_CODE, Build.SUPPORTED_ABIS.toList(), BuildConfig.REPOSITORY, Locale.getDefault().language == "bn") },
+                read = { UpdateFile.read(it, BuildConfig.VERSION_CODE, BuildConfig.VERSION_NAME, Build.SUPPORTED_ABIS.toList(), BuildConfig.REPOSITORY, Locale.getDefault().language == "bn") },
                 isGenuine = { file, update ->
                     // Android compares the signature with the installed app, and refuses every other one.
                     val info = context.packageManager.getPackageArchiveInfo(file.path, 0)

@@ -9,7 +9,7 @@ official="${GITHUB_REPOSITORY_OWNER:-}"
 
 # Phones accept an update only when it has the same signature as the installed app. This is its public fingerprint.
 fingerprint=ec7b13d588ca1d4b36ccbd5fcbb0dbe9af999d26f81e049914acd2eb3fdbce4b
-version="3.0.${GITHUB_RUN_NUMBER:-0}"
+version="3.1.${GITHUB_RUN_NUMBER:-0}"
 phone=app/build/outputs/apk/release
 
 report() {
@@ -131,13 +131,25 @@ if [ -n "${GITHUB_RUN_NUMBER:-}" ]; then
     echo "The source code of exactly this version is attached below as \"Source code\"."
   } > notes.md
   # The installed app reads this file once a day and offers the new version.
-  points() { awk -v part="## $1" '/^## /{on=($0==part)} on && /^- /{print substr($0,3)}' WHATS_NEW.md | jq -R . | jq -s .; }
-  entry() { jq -n --arg name "$1" --argjson bytes "$(stat -c %s "apk/$1")" --arg sha256 "$(sha256sum "apk/$1" | cut -c1-64)" '$ARGS.named'; }
-  jq -n --arg version "$version" --argjson code "$((1000 + GITHUB_RUN_NUMBER))" \
+  points() { awk -v part="## $1" '/^## /{on=($0==part)} on && /^- /{print substr($0,3)}' "${2:-/dev/stdin}" | jq -R . | jq -s .; }
+  # Everything that earlier versions brought, for people who skipped some of them. CHANGELOG.md has one "# 3.0" for each.
+  one() { jq -n -c --arg version "$1" --argjson bn "$(points বাংলা "$2")" --argjson en "$(points English "$2")" '$ARGS.named'; }
+  section=$(mktemp)
+  history=$({
+    one "${version%.*}" WHATS_NEW.md
+    grep -oP '^# \K\d+\.\d+$' CHANGELOG.md | head -7 | while read -r earlier; do
+      awk -v part="# $earlier" '/^# /{on=($0==part)} on' CHANGELOG.md > "$section"
+      one "$earlier" "$section"
+    done
+  } | jq -s -c .)
+  entry() { jq -n --arg name "$1" --argjson bytes "$(stat -c %s "apk/$1")" --arg sha256 "$(sha256sum "apk/$1" | cut -c1-64)" --argjson parts "$(python3 tools/apk-parts.py "apk/$1" || echo "[]")" '$ARGS.named'; }
+  jq -n -c --arg version "$version" --argjson code "$((1000 + GITHUB_RUN_NUMBER))" \
     --argjson new "$(entry BDM.apk)" --argjson old "$(entry BDM-old-32bit-phones.apk)" \
-    --argjson bn "$(points বাংলা)" --argjson en "$(points English)" \
-    '{version: $version, code: $code, files: {"arm64-v8a": $new, "armeabi-v7a": $old}, bn: $bn, en: $en}' > apk/update.json \
+    --argjson bn "$(points বাংলা WHATS_NEW.md)" --argjson en "$(points English WHATS_NEW.md)" --argjson history "$history" \
+    '{version: $version, code: $code, files: {"arm64-v8a": $new, "armeabi-v7a": $old}, bn: $bn, en: $en, history: $history}' > apk/update.json \
     || stop "The file for the update inside the app could not be written"
+  # Versions up to 3.0 read only the first 64 KB.
+  [ "$(stat -c %s apk/update.json)" -lt 60000 ] || stop "update.json is too long. Shorten CHANGELOG.md"
   gh release create "v$version" apk/*.apk apk/update.json --repo "$GITHUB_REPOSITORY" --target "$(git rev-parse HEAD)" \
     --title "BULL DOWNLOAD MANAGER $version" --notes-file notes.md --latest || stop "The release could not be created"
   echo "## Version $version is ready on the Releases page" >> "$summary"

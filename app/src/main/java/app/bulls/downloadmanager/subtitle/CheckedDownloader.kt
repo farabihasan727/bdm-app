@@ -9,6 +9,9 @@ import kotlinx.coroutines.ensureActive
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
+/** What has arrived is not the file that was wanted. It is deleted already, so there is nothing to continue. */
+class DamagedFileException : IOException("The downloaded file was damaged.")
+
 /** Downloads a file whose size and checksum are known. It continues where it stopped, and never leaves a damaged one. */
 class CheckedDownloader(private val http: OkHttpClient) {
     /** Call it on a thread that may wait. [onBytes] gets how much is there so far. */
@@ -63,7 +66,7 @@ class CheckedDownloader(private val http: OkHttpClient) {
 
     private fun damaged(part: File): IOException {
         part.delete()
-        return IOException("The downloaded file was damaged.")
+        return DamagedFileException()
     }
 
     private suspend fun sha256(file: File): String {
