@@ -136,7 +136,7 @@ private fun Bull() {
                 drawContent()
             }.sizeIn(maxWidth = 104.dp, maxHeight = 104.dp).aspectRatio(1f).popsIn(),
         )
-        Text("Bull Browser", Modifier.onlyWhole(), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Black, maxLines = 1)
+        Text("Bull Browser Beta", Modifier.onlyWhole(), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Black, maxLines = 1)
     }
 }
 

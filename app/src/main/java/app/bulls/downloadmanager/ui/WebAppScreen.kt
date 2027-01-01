@@ -197,7 +197,7 @@ fun WebAppScreen(app: WebApp, tabs: TabManager, onOpenInBrowser: (String, Boolea
             PreDownloadSheet(request, settings, {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) askPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
                 Graph.downloads.addAll(listOf(it))
-                tabs.message = "Added to the downloads of Bull Browser"
+                tabs.message = "Added to the downloads of Bull Browser Beta"
             }) { asked = null }
         }
         tabs.appLink?.let { AppLinkDialog(it) }
@@ -211,7 +211,7 @@ private fun AwayBar(tab: BrowserTab, onClose: () -> Unit, onOpen: () -> Unit) = 
     Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
         AppIconButton(R.drawable.ic_close, "Back to the app", onClick = onClose)
         Text(tab.pageHost.removePrefix("www."), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-        AppIconButton(R.drawable.ic_globe, "Open in Bull Browser", onClick = onOpen)
+        AppIconButton(R.drawable.ic_globe, "Open in Bull Browser Beta", onClick = onOpen)
     }
 }
 

@@ -78,7 +78,7 @@ private fun mayAskAgain(activity: Activity?): Boolean = Build.VERSION.SDK_INT >=
     activity?.shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS) == true
 
 private fun openNotificationSettings(context: Context) {
-    Graph.tabs.message = "Allow notifications for Bull Browser here"
+    Graph.tabs.message = "Allow notifications for Bull Browser Beta here"
     try {
         context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
     } catch (_: ActivityNotFoundException) {

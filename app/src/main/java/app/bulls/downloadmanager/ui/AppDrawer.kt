@@ -66,7 +66,7 @@ fun AppDrawer(activeDownloads: Int, /** The number of a new version, or null whe
     ModalDrawerSheet(Modifier.widthIn(max = 304.dp)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 20.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
             Image(painterResource(R.drawable.logo), null, Modifier.size(44.dp))
-            Text("Bull Browser", style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("Bull Browser Beta", style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
             if (newVersion != null) DrawerItem(MenuPlace.UPDATE, "Update to $newVersion", isSelected = true) { onOpen(MenuPlace.UPDATE) }

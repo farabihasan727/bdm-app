@@ -70,7 +70,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private const val WARNING = "Warning: Hidden videos are stored privately inside Bull Browser. If you uninstall the app or clear app data, " +
+private const val WARNING = "Warning: Hidden videos are stored privately inside Bull Browser Beta. If you uninstall the app or clear app data, " +
     "these videos will be permanently deleted. Use 'Unhide' to move important videos back to your Gallery."
 
 /** The Private Vault: first a PIN is chosen, then it is asked for, then the hidden videos appear. */

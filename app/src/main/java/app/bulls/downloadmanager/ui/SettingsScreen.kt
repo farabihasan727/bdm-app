@@ -325,7 +325,7 @@ private fun SleepSetting() {
         AlertDialog(
             onDismissRequest = { isIgnored = false },
             title = { Text("Not active yet") },
-            text = { Text("The phone still limits Bull Browser in the background. On some phones, such as vivo and iQOO, \"Allow background power usage\" can look selected without being active.\n\nOpen the page again, tap \"Background power smart control\" first, and then \"Allow background power usage\".") },
+            text = { Text("The phone still limits Bull Browser Beta in the background. On some phones, such as vivo and iQOO, \"Allow background power usage\" can look selected without being active.\n\nOpen the page again, tap \"Background power smart control\" first, and then \"Allow background power usage\".") },
             confirmButton = {
                 TextButton(onClick = {
                     isIgnored = false
@@ -337,7 +337,7 @@ private fun SleepSetting() {
     }
     ButtonSetting(
         "Downloads with the screen off",
-        if (runsFreely) "Allowed. Long downloads can finish while the phone sleeps." else "Android may stop long downloads. Allow Bull Browser to keep running.",
+        if (runsFreely) "Allowed. Long downloads can finish while the phone sleeps." else "Android may stop long downloads. Allow Bull Browser Beta to keep running.",
         if (runsFreely) "Settings" else "Allow",
     ) { if (runsFreely) context.startActivity(Graph.device.appSettings()) else askPhone() }
 }
@@ -354,7 +354,7 @@ private fun HelpSettings(settings: AppSettings, onAbout: () -> Unit, onUpdate: (
                 Note("Version ${BuildConfig.VERSION_NAME}")
             }
         }
-        ButtonSetting("New versions", "Looks for a newer Bull Browser.", "Check", onClick = onUpdate)
+        ButtonSetting("New versions", "Looks for a newer Bull Browser Beta.", "Check", onClick = onUpdate)
         var version by remember { mutableStateOf("") }
         LaunchedEffect(settings.lastYtDlpUpdate) { version = Graph.ytDlp.version() ?: "Not ready" }
         SwitchSetting("Automatic updates", "Keeps the filter list and yt-dlp fresh while you use the app. When it is off, websites can stop working until you tap Update.", settings.autoUpdate) { save { Graph.settings.setAutoUpdate(it) } }
@@ -365,10 +365,10 @@ private fun HelpSettings(settings: AppSettings, onAbout: () -> Unit, onUpdate: (
         HorizontalDivider()
         ButtonSetting("Error report", "Copies recent errors as text. It can include links you opened, but never incognito links.", "Copy") {
             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            clipboard.setPrimaryClip(ClipData.newPlainText(ShareAndClipboardHandler.OWN_LABEL, "Bull Browser ${BuildConfig.VERSION_NAME}, yt-dlp $version\n\n${ErrorLog.text()}"))
+            clipboard.setPrimaryClip(ClipData.newPlainText(ShareAndClipboardHandler.OWN_LABEL, "Bull Browser Beta ${BuildConfig.VERSION_NAME}, yt-dlp $version\n\n${ErrorLog.text()}"))
             Graph.tabs.message = "Error report copied"
         }
-        ButtonSetting("Share Bull Browser", "Sends the app itself to a friend.", "Share", onClick = onShare)
+        ButtonSetting("Share Bull Browser Beta", "Sends the app itself to a friend.", "Share", onClick = onShare)
         ButtonSetting("About and licences", "Who made it, and the free software inside.", "Open", onClick = onAbout)
         Note("Download only videos you have permission to save.")
     }

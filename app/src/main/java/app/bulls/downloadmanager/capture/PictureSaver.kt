@@ -27,7 +27,7 @@ class PictureSaver(private val context: Context) {
         val file = fileName(name) + ending
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             val folder = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), FOLDER)
-            if (!folder.exists() && !folder.mkdirs()) throw IOException("The phone does not let Bull Browser save pictures. Allow storage for it in the phone's settings.")
+            if (!folder.exists() && !folder.mkdirs()) throw IOException("The phone does not let Bull Browser Beta save pictures. Allow storage for it in the phone's settings.")
             val target = File(folder, file)
             target.outputStream().use { write(picture, it) }
             MediaScannerConnection.scanFile(context, arrayOf(target.path), arrayOf(type), null)

@@ -523,7 +523,7 @@ private fun AddOnButton(tab: BrowserTab) {
     val isThere = all.orEmpty().any { it.script.source == link.page }
     ExtendedFloatingActionButton({ Graph.tabs.scriptOffer = link.page }) {
         AppIcon(if (isThere) R.drawable.ic_refresh else R.drawable.ic_extension, null)
-        Text(if (isThere) "Update this add-on" else "Add to Bull Browser", Modifier.padding(start = 12.dp))
+        Text(if (isThere) "Update this add-on" else "Add to Bull Browser Beta", Modifier.padding(start = 12.dp))
     }
 }
 

@@ -81,7 +81,7 @@ fun AboutScreen(checkUpdates: Boolean, onOpen: (String) -> Unit, onBack: () -> U
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Image(painterResource(R.drawable.logo), null, Modifier.size(56.dp))
                         Column {
-                            Text("Bull Browser", style = MaterialTheme.typography.titleMedium)
+                            Text("Bull Browser Beta", style = MaterialTheme.typography.titleMedium)
                             Text("Version ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall)
                         }
                     }

@@ -75,7 +75,7 @@ fun AddWebAppSheet(tab: BrowserTab, close: () -> Unit) {
             }
             Options(listOf(true, false), hasWindow, { if (it) "Own window" else "Browser tab" }) { hasWindow = it }
             Text(
-                if (hasWindow) "Opens like an app: no browser bars, and its own place in the recent apps. You stay signed in." else "The icon opens a new tab in Bull Browser.",
+                if (hasWindow) "Opens like an app: no browser bars, and its own place in the recent apps. You stay signed in." else "The icon opens a new tab in Bull Browser Beta.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

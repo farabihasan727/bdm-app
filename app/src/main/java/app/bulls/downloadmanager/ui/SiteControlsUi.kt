@@ -47,7 +47,7 @@ fun SiteSheet(tab: BrowserTab, hasAdBlocker: Boolean, /** Null where there is no
             }
             SwitchSetting(
                 "Compatibility mode",
-                "For a site that looks broken or does not work. Bull Browser then blocks nothing and changes nothing here.",
+                "For a site that looks broken or does not work. Bull Browser Beta then blocks nothing and changes nothing here.",
                 isCompatible,
             ) { isOn -> tabs.changeSite(tab) { all, site -> all.withCompatible(site, isOn) } }
             SwitchSetting(

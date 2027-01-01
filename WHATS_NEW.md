@@ -1,6 +1,6 @@
 ## বাংলা
 
-- BDM এখন Bull Browser: নতুন শুরুর পেজ, আর নিচে ভাসমান কাচের মতো বার। বারের চারপাশে পেজ দেখা যায়।
+- BDM এখন Bull Browser Beta: নতুন শুরুর পেজ, আর নিচে ভাসমান কাচের মতো বার। বারের চারপাশে পেজ দেখা যায়।
 - নিজের মতো সাজান: Settings-এর Appearance-এ রং, লেখা, কোণের গোলভাব, বারের কাচ ও বারের বাটন বদলানো যায়।
 - ভিডিও চালালেই ডাউনলোডের মানগুলো নিজে থেকে চলে আসে, YouTube-এ আগের চেয়ে অনেক দ্রুত।
 - শুধু অডিও নামানো যায়: মূল শব্দ M4A বা Opus-এ, অথবা MP3-তে সর্বোচ্চ ৩২০ kbps।
@@ -13,7 +13,7 @@
 
 ## English
 
-- BDM is now Bull Browser, with a new start page and a glass bar that floats at the bottom. The page stays visible around it.
+- BDM is now Bull Browser Beta, with a new start page and a glass bar that floats at the bottom. The page stays visible around it.
 - Make it yours: colours, text, round corners, the glass and the buttons of the bar are in Settings, under Appearance.
 - Play a video and its download qualities appear by themselves, on YouTube much faster than before.
 - Save only the sound: the original as M4A or Opus, or MP3 with up to 320 kbps.

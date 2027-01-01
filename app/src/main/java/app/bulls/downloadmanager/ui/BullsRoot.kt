@@ -448,7 +448,7 @@ private fun BatteryDialog(close: () -> Unit) {
     AlertDialog(
         onDismissRequest = finish,
         title = { Text("Keep downloading with the screen off?") },
-        text = { Text("Android cuts the internet of sleeping apps to save battery. Allow Bull Browser to keep running, so long downloads do not stop. It uses power only while something is downloading.") },
+        text = { Text("Android cuts the internet of sleeping apps to save battery. Allow Bull Browser Beta to keep running, so long downloads do not stop. It uses power only while something is downloading.") },
         confirmButton = {
             TextButton(onClick = {
                 finish()
