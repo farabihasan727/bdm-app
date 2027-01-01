@@ -59,6 +59,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -129,7 +130,7 @@ fun BullsRoot(
 
     val player = Graph.player
     val videoState = when {
-        player.item != null -> VideoState(player.isPlaying && player.item?.isAudio == false && player.item?.isSecret == false, player.isWide != false, isOpen = true)
+        player.item != null && !player.isListening -> VideoState(player.isPlaying && player.item?.isSecret == false, player.isWide != false, isOpen = true)
         tabs.fullscreenView != null -> VideoState(tabs.current?.isPlaying == true, tabs.current?.isWideVideo != false, isOpen = true)
         else -> VideoState()
     }
@@ -138,11 +139,12 @@ fun BullsRoot(
         repeat(2) { withFrameNanos {} } // The first screen comes first.
         tabs.warmUp()
     }
-    val browserInFront = section == Section.BROWSER && player.item == null && !Graph.vaultLock.isOpen && !Graph.passwordLock.isOpen
+    val browserInFront = section == Section.BROWSER && (player.item == null || (player.isListening && !player.isExpanded)) && !Graph.vaultLock.isOpen && !Graph.passwordLock.isOpen
     LaunchedEffect(browserInFront) { tabs.setBrowserInFront(browserInFront) }
 
     BullsTheme(settings.theme, incognito) {
-        val vaultOpen = Graph.vaultLock.isOpen || player.item?.isSecret == true
+        // Private sound that goes on outside the vault shows no name, so there is nothing to hide.
+        val vaultOpen = Graph.vaultLock.isOpen || (player.item?.isSecret == true && !player.isListening)
         SecureWindow(vaultOpen || Graph.passwordLock.isOpen || (incognito && settings.blockIncognitoScreenshots))
         val snackbar = remember { SnackbarHostState() }
         val message = tabs.message
@@ -225,17 +227,32 @@ fun BullsRoot(
         var filter by rememberSaveable { mutableStateOf(TypeFilter.EVERYTHING) }
         var askExit by remember { mutableStateOf(false) }
         var showAbout by rememberSaveable { mutableStateOf(false) }
-        var offered by remember { mutableStateOf(false) }
+        var offered by remember { mutableIntStateOf(0) }
         var showUpdate by remember { mutableStateOf(false) }
         // Asks once about each new version, and never over a video, the vault or an open menu.
         val update = Graph.updater.found
         val mayAsk = browserInFront && tabs.fullscreenView == null && !drawer.isOpen && !showAbout
         LaunchedEffect(update?.code, mayAsk) {
-            if (update != null && mayAsk && update.code != settings.skippedUpdate && !offered) {
-                offered = true
+            if (update != null && mayAsk && update.code != settings.toldUpdate && update.code != offered) {
+                offered = update.code
                 showUpdate = true
+                // Now and not when it is closed: whatever the user does with the window, it was the only time.
+                Graph.scope.launch { Graph.settings.setToldUpdate(update.code) }
             }
         }
+        val openUpdate: () -> Unit = {
+            showUpdate = true
+            if (Graph.updater.found == null) scope.launch { Graph.updater.check(quiet = false) }
+        }
+        val notice = Graph.updateNotice
+        LaunchedEffect(notice.isWanted) {
+            if (notice.isWanted) {
+                notice.isWanted = false
+                openUpdate()
+            }
+        }
+        val showsMini = player.isListening && !(section == Section.BROWSER && tabs.current?.reader != null)
+        val miniHeight = if (showsMini) miniPlayerHeight() else 0.dp
         val closeDrawer: () -> Unit = { scope.launch { drawer.close() } }
 
         ModalNavigationDrawer(
@@ -260,8 +277,7 @@ fun BullsRoot(
                     newVersion = Graph.updater.found?.version,
                     onUpdate = {
                         closeDrawer()
-                        showUpdate = true
-                        if (Graph.updater.found == null) scope.launch { Graph.updater.check(quiet = false) }
+                        openUpdate()
                     },
                     onAbout = {
                         closeDrawer()
@@ -280,7 +296,10 @@ fun BullsRoot(
             // The browser lays itself out behind the bottom bar, because that goes away while a page is scrolled.
             snackbarHost = { SnackbarHost(snackbar) },
             bottomBar = {
-                if (section in Section.inBottomBar) SlimBottomBar(section, activeCount, onSection, Modifier.leavesDownwards(bars))
+                if (section in Section.inBottomBar) Column {
+                    if (showsMini) MiniPlayer(Modifier.sinksIntoBottomBar(bars))
+                    SlimBottomBar(section, activeCount, onSection, Modifier.leavesDownwards(bars))
+                }
             },
         ) { padding ->
             val direction = LocalLayoutDirection.current
@@ -297,6 +316,7 @@ fun BullsRoot(
                         settings,
                         bars,
                         bottom,
+                        miniHeight,
                         onDownload = ask,
                         onBatch = add,
                         onTabs = {
@@ -332,7 +352,8 @@ fun BullsRoot(
         }
         if (Graph.vaultLock.isOpen) VaultScreen()
         if (Graph.passwordLock.isOpen) PasswordScreen(settings)
-        if (player.item != null) PlayerScreen(inPip, settings.subtitleSize)
+        if (player.item != null && !player.isListening) PlayerScreen(inPip, settings.subtitleSize)
+        if (player.item != null && player.isListening && player.isExpanded) AudioPlayerScreen(askPermission)
         if (askExit) ExitDialog(activeCount) { askExit = false }
         if (showUpdate) UpdateDialog { showUpdate = false }
         if (askBattery) BatteryDialog { askBattery = false }
@@ -371,7 +392,7 @@ private fun AnimatedContentTransitionScope<Section>.sectionChange(): ContentTran
 @Composable
 private fun SlimBottomBar(section: Section, activeDownloads: Int, onSection: (Section) -> Unit, modifier: Modifier) {
     Surface(modifier, color = MaterialTheme.colorScheme.surfaceContainer) {
-        Row(Modifier.fillMaxWidth().navigationBarsPadding().height(52.dp).selectableGroup()) {
+        Row(Modifier.fillMaxWidth().navigationBarsPadding().height(BOTTOM_BAR).selectableGroup()) {
             Section.inBottomBar.forEach { item ->
                 val isSelected = item == section
                 val color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant

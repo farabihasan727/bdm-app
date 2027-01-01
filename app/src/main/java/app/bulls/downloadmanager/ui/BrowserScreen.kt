@@ -133,6 +133,8 @@ fun BrowserScreen(
     bars: HidingBars,
     /** Height of the bottom bar, with the phone's own navigation below it. */
     bottomBar: Dp,
+    /** The part of it that is the small player. */
+    miniPlayer: Dp,
     onDownload: (DownloadRequest) -> Unit,
     onBatch: (List<DownloadTask>) -> Unit,
     onTabs: () -> Unit,
@@ -162,6 +164,7 @@ fun BrowserScreen(
     BrowserFrame(
         bars,
         bottomBar,
+        miniPlayer,
         WindowInsets.navigationBars,
         WindowInsets.imeAnimationTarget,
         page = {

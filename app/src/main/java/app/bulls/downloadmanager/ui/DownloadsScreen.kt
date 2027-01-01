@@ -97,7 +97,7 @@ fun DownloadsScreen(settings: AppSettings, filter: TypeFilter, onFilter: (TypeFi
             if (shown.isNotEmpty()) {
                 LazyColumn(Modifier.fillMaxSize()) {
                     items(shown, key = { it.id }, contentType = { "task" }) { task ->
-                        TaskRow(task, subtitleJobs.firstOrNull { it.job.source == SubtitleSource.Download(task.id) }, askPermission, { onDownload(DownloadRequest(it)) }) { deleting = task }
+                        TaskRow(task, subtitleJobs.firstOrNull { it.job.source == SubtitleSource.Download(task.id) }, askPermission, { onDownload(DownloadRequest(it)) }, { listenTo(completed, task) }) { deleting = task }
                         HorizontalDivider()
                     }
                 }
@@ -115,6 +115,7 @@ fun DownloadsScreen(settings: AppSettings, filter: TypeFilter, onFilter: (TypeFi
         val finished = task.status == TaskStatus.COMPLETED
         val finish = { deleteFile: Boolean ->
             haptics.confirm()
+            if (deleteFile) task.outputUri?.let(Graph.player::fileGone)
             Graph.downloads.remove(task.id, deleteFile)
             deleting = null
         }
@@ -131,6 +132,30 @@ fun DownloadsScreen(settings: AppSettings, filter: TypeFilter, onFilter: (TypeFi
     }
 }
 
+private val DownloadTask.isSound get() = mimeType?.startsWith("audio") == true || audioOnly
+
+private fun DownloadTask.playItem(address: String) = PlayItem(
+    title,
+    listOf(PlayOption("Original", address)),
+    positionKey = if (isPrivate) null else "file:$address",
+    isAudio = isSound,
+    subtitles = playSubtitles(),
+    source = SubtitleSource.Download(id),
+)
+
+/** Plays [task]. All other audio files of the same list come after it, in the order of the list. */
+private fun listenTo(shown: List<DownloadTask>, task: DownloadTask) {
+    val songs = shown.filter { it.isSound && it.outputUri != null && !it.toVault }
+    Graph.tabs.pauseMedia()
+    Graph.player.listen(songs.map { it.playItem(it.outputUri.orEmpty()) }, songs.indexOfFirst { it.id == task.id })
+}
+
+/** What goes into the vault must not go on playing under its name. */
+private fun hide(task: DownloadTask) {
+    task.outputUri?.let(Graph.player::fileGone)
+    Graph.vault.hide(task)
+}
+
 /** The speed of all running downloads together. */
 @Composable
 private fun SpeedPill(speed: Long) {
@@ -143,7 +168,7 @@ private fun SpeedPill(speed: Long) {
 }
 
 @Composable
-private fun TaskRow(task: DownloadTask, subtitleJob: SubtitleProgress?, askPermission: () -> Unit, onAgain: (DownloadTask) -> Unit, onDelete: () -> Unit) {
+private fun TaskRow(task: DownloadTask, subtitleJob: SubtitleProgress?, askPermission: () -> Unit, onAgain: (DownloadTask) -> Unit, onListen: () -> Unit, onDelete: () -> Unit) {
     val context = LocalContext.current
     val downloads = Graph.downloads
     val publisher = downloads.publisher
@@ -153,7 +178,7 @@ private fun TaskRow(task: DownloadTask, subtitleJob: SubtitleProgress?, askPermi
     var renaming by remember { mutableStateOf(false) }
     var showsInfo by remember { mutableStateOf(false) }
     val uri = task.outputUri
-    val isAudio = task.mimeType?.startsWith("audio") == true || task.audioOnly
+    val isAudio = task.isSound
     val isVideo = task.mimeType?.startsWith("video") == true
 
     fun launch(intent: Intent) {
@@ -164,13 +189,14 @@ private fun TaskRow(task: DownloadTask, subtitleJob: SubtitleProgress?, askPermi
         }
     }
 
-    fun open(address: String) {
+    fun open(address: String, asAudio: Boolean = false) {
         if (!isVideo && !isAudio) {
             launch(publisher.openIntent(address, task.mimeType))
             return
         }
+        if (isAudio) return onListen()
         Graph.tabs.pauseMedia()
-        Graph.player.open(PlayItem(task.title, listOf(PlayOption("Original", address)), positionKey = if (task.isPrivate) null else "file:$address", isAudio = isAudio, subtitles = task.playSubtitles(), source = SubtitleSource.Download(task.id)))
+        Graph.player.open(task.playItem(address), asAudio = asAudio)
     }
 
     if (makingSubtitles) SubtitleMakerSheet(SubtitleSource.Download(task.id), task.title, task.isPrivate, askPermission) { makingSubtitles = false }
@@ -179,7 +205,7 @@ private fun TaskRow(task: DownloadTask, subtitleJob: SubtitleProgress?, askPermi
     if (choosingPin) {
         PinSetupDialog({ choosingPin = false }) {
             choosingPin = false
-            Graph.vault.hide(task)
+            hide(task)
         }
     }
 
@@ -275,6 +301,10 @@ private fun TaskRow(task: DownloadTask, subtitleJob: SubtitleProgress?, askPermi
                         }, leadingIcon = { AppIcon(R.drawable.ic_play, null) })
                     }
                     if (isVideo) {
+                        DropdownMenuItem({ Text("Play as Audio") }, {
+                            menu = false
+                            open(uri, asAudio = true)
+                        }, leadingIcon = { AppIcon(R.drawable.ic_headphones, null) })
                         DropdownMenuItem({ Text("Generate Subtitles (.srt)") }, {
                             menu = false
                             makingSubtitles = true
@@ -294,7 +324,7 @@ private fun TaskRow(task: DownloadTask, subtitleJob: SubtitleProgress?, askPermi
                     }
                     DropdownMenuItem({ Text("Move to Private Vault") }, {
                         menu = false
-                        if (Graph.vaultLock.isSetUp) Graph.vault.hide(task) else choosingPin = true
+                        if (Graph.vaultLock.isSetUp) hide(task) else choosingPin = true
                     }, leadingIcon = { AppIcon(R.drawable.ic_lock, null) })
                     DropdownMenuItem({ Text("Delete") }, {
                         menu = false

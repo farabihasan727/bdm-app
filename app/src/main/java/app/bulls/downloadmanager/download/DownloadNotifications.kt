@@ -34,10 +34,12 @@ import app.bulls.downloadmanager.data.TaskStatus
 object DownloadNotifications {
     const val PROGRESS_ID = 1
     private const val TIMEOUT_ID = 2
+    private const val UPDATE_ID = 900
     private const val CHANNEL_PROGRESS = "progress"
     private const val CHANNEL_PROGRESS_QUIET = "progress_quiet"
     private const val CHANNEL_DONE_WINDOW = "done_window"
     private const val CHANNEL_DONE_QUIET = "done_quiet"
+    private const val CHANNEL_UPDATE = "app_updates"
 
     /** Made its own sound, which no switch could turn off. */
     private const val CHANNEL_OLD = "done"
@@ -63,6 +65,7 @@ object DownloadNotifications {
         make(CHANNEL_PROGRESS_QUIET, "Download progress, hidden as far as possible", NotificationManager.IMPORTANCE_MIN)
         make(CHANNEL_DONE_WINDOW, "Finished downloads, with a window", NotificationManager.IMPORTANCE_HIGH)
         make(CHANNEL_DONE_QUIET, "Finished downloads, quiet", NotificationManager.IMPORTANCE_LOW)
+        make(CHANNEL_UPDATE, "App Updates", NotificationManager.IMPORTANCE_HIGH)
     }
 
     /** False when the user blocked the app's notifications in Android, or never allowed them. */
@@ -119,6 +122,30 @@ object DownloadNotifications {
     fun showFailed(context: Context, id: Long, title: String, message: String) = tell(context, 1000 + id.toInt(), "Download failed: $title", message)
 
     fun showTimeout(context: Context) = tell(context, TIMEOUT_ID, "Downloads paused by Android", "Open the app and tap resume to continue.")
+
+    /** A new version of the app itself. False when the user wants no notifications. */
+    fun showUpdate(context: Context, version: String): Boolean {
+        val now = choice
+        if (!now.isOn || !mayPost(context)) return false
+        // Made here as well: without a download, nothing has made them yet.
+        createChannels(context)
+        val open = PendingIntent.getActivity(
+            context,
+            7,
+            Intent(context, MainActivity::class.java).setAction(MainActivity.ACTION_SHOW_UPDATE),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val notification = builder(context, CHANNEL_UPDATE)
+            .setContentTitle("BDM $version is here")
+            .setContentText("Tap to see what is new.")
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .setSilent(!now.window)
+            .build()
+        notify(context, UPDATE_ID, notification)
+        alert(context, now)
+        return true
+    }
 
     private fun tell(context: Context, id: Int, title: String, text: String) {
         val now = choice

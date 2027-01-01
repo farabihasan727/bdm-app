@@ -13,6 +13,9 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import app.bulls.downloadmanager.net.DoHConfig
 import app.bulls.downloadmanager.net.DoHProvider
+import app.bulls.downloadmanager.player.AudioSettings
+import app.bulls.downloadmanager.player.SoundPreset
+import app.bulls.downloadmanager.player.SoundSettings
 import app.bulls.downloadmanager.reader.ReaderFont
 import app.bulls.downloadmanager.reader.ReaderLook
 import app.bulls.downloadmanager.reader.ReaderSpacing
@@ -63,8 +66,10 @@ data class AppSettings(
     val wifiOnly: Boolean = false,
     /** Videos, Music and so on get their own folders. */
     val sortByType: Boolean = true,
-    /** A folder the user picked, as Android's address for it. Null means Download/BULLS. */
+    /** A folder the user picked, as Android's address for it. Null means Download/BDM. */
     val saveFolder: String? = null,
+    /** Since when new files go to Download/BDM. Older ones are in Download/BULLS. 0 before the first start with it. */
+    val newFolderSince: Long = 0,
     val clipboardLinks: Boolean = true,
     /** Chooses subtitles by itself when a video has them. */
     val autoSubtitles: Boolean = true,
@@ -73,6 +78,8 @@ data class AppSettings(
     val subtitleSize: SubtitleSize = SubtitleSize.MEDIUM,
     /** Reading mode in the browser. */
     val reader: ReaderLook = ReaderLook(),
+    /** The audio player: speed, silence and equalizer. */
+    val audio: AudioSettings = AudioSettings(),
     /** True once the battery question has been shown. */
     val batteryAsked: Boolean = false,
     val doh: DoHConfig = DoHConfig(),
@@ -85,8 +92,8 @@ data class AppSettings(
     /** Looks for a new version of the app once a day. */
     val checkUpdates: Boolean = true,
     val lastUpdateCheck: Long = 0,
-    /** The version that the user put off. The app does not ask about it again by itself. */
-    val skippedUpdate: Int = 0,
+    /** The new version that the user has been told about. The app does not bring it up again by itself. */
+    val toldUpdate: Int = 0,
 )
 
 class SettingsStore(private val context: Context) {
@@ -106,6 +113,7 @@ class SettingsStore(private val context: Context) {
         val wifiOnly = booleanPreferencesKey("wifi_only")
         val sortByType = booleanPreferencesKey("sort_by_type")
         val saveFolder = stringPreferencesKey("save_folder")
+        val newFolderSince = longPreferencesKey("new_folder_since")
         val clipboardLinks = booleanPreferencesKey("clipboard_links")
         val autoSubtitles = booleanPreferencesKey("auto_subtitles")
         val subtitleLanguage = stringPreferencesKey("subtitle_language")
@@ -115,6 +123,13 @@ class SettingsStore(private val context: Context) {
         val readerSize = intPreferencesKey("reader_size")
         val readerSpacing = stringPreferencesKey("reader_spacing")
         val readerSpeed = floatPreferencesKey("reader_speed")
+        val audioSpeed = floatPreferencesKey("audio_speed")
+        val audioSkipSilence = booleanPreferencesKey("audio_skip_silence")
+        val equalizer = booleanPreferencesKey("equalizer")
+        val equalizerPreset = stringPreferencesKey("equalizer_preset")
+        val equalizerCurve = stringPreferencesKey("equalizer_curve")
+        val bassBoost = intPreferencesKey("bass_boost")
+        val volumeBoost = intPreferencesKey("volume_boost")
         val dohProvider = stringPreferencesKey("doh_provider")
         val dohCustomUrl = stringPreferencesKey("doh_custom_url")
         val dohStronger = booleanPreferencesKey("doh_stronger")
@@ -129,7 +144,8 @@ class SettingsStore(private val context: Context) {
         val lastFilterUpdate = longPreferencesKey("last_filter_update")
         val checkUpdates = booleanPreferencesKey("check_updates")
         val lastUpdateCheck = longPreferencesKey("last_update_check")
-        val skippedUpdate = intPreferencesKey("skipped_update")
+        // The name is from the time when only "Later" was remembered. It means the same, so nobody is asked again.
+        val toldUpdate = intPreferencesKey("skipped_update")
     }
 
     val flow: Flow<AppSettings> = context.dataStore.data.map { it.toSettings() }
@@ -150,6 +166,7 @@ class SettingsStore(private val context: Context) {
         wifiOnly = this[Keys.wifiOnly] ?: false,
         sortByType = this[Keys.sortByType] ?: true,
         saveFolder = this[Keys.saveFolder],
+        newFolderSince = this[Keys.newFolderSince] ?: 0L,
         clipboardLinks = this[Keys.clipboardLinks] ?: true,
         autoSubtitles = this[Keys.autoSubtitles] ?: true,
         subtitleLanguage = this[Keys.subtitleLanguage].orEmpty(),
@@ -160,6 +177,17 @@ class SettingsStore(private val context: Context) {
             (this[Keys.readerSize] ?: 18).coerceIn(ReaderLook.SMALLEST, ReaderLook.LARGEST),
             ReaderSpacing.entries.firstOrNull { it.name == this[Keys.readerSpacing] } ?: ReaderSpacing.COMFORTABLE,
             this[Keys.readerSpeed]?.takeIf { it in ReaderLook.speeds } ?: 1f,
+        ),
+        audio = AudioSettings(
+            AudioSettings.tidy(this[Keys.audioSpeed] ?: 1f),
+            this[Keys.audioSkipSilence] ?: false,
+            SoundSettings(
+                this[Keys.equalizer] ?: false,
+                SoundPreset.entries.firstOrNull { it.name == this[Keys.equalizerPreset] } ?: SoundPreset.NORMAL,
+                SoundSettings.read(this[Keys.equalizerCurve]),
+                (this[Keys.bassBoost] ?: 0).coerceIn(0, SoundSettings.MOST),
+                (this[Keys.volumeBoost] ?: 0).coerceIn(0, SoundSettings.MOST),
+            ),
         ),
         batteryAsked = this[Keys.batteryAsked] ?: false,
         doh = DoHConfig(
@@ -179,7 +207,7 @@ class SettingsStore(private val context: Context) {
         lastFilterUpdate = this[Keys.lastFilterUpdate] ?: 0L,
         checkUpdates = this[Keys.checkUpdates] ?: true,
         lastUpdateCheck = this[Keys.lastUpdateCheck] ?: 0L,
-        skippedUpdate = this[Keys.skippedUpdate] ?: 0,
+        toldUpdate = this[Keys.toldUpdate] ?: 0,
     )
 
     suspend fun setTheme(value: ThemeMode) = save { it[Keys.theme] = value.name }
@@ -194,6 +222,11 @@ class SettingsStore(private val context: Context) {
     suspend fun setSmoothScrolling(value: Boolean) = save { it[Keys.smoothScrolling] = value }
     suspend fun setWifiOnly(value: Boolean) = save { it[Keys.wifiOnly] = value }
     suspend fun setSortByType(value: Boolean) = save { it[Keys.sortByType] = value }
+    /** Both in one step, so that it cannot happen twice. */
+    suspend fun startNewFolder(now: Long, forgetsChosen: Boolean) = save {
+        it[Keys.newFolderSince] = now
+        if (forgetsChosen) it.remove(Keys.saveFolder)
+    }
     suspend fun setSaveFolder(value: String?) = save { if (value == null) it.remove(Keys.saveFolder) else it[Keys.saveFolder] = value }
     suspend fun setClipboardLinks(value: Boolean) = save { it[Keys.clipboardLinks] = value }
     suspend fun setAutoSubtitles(value: Boolean) = save { it[Keys.autoSubtitles] = value }
@@ -205,6 +238,15 @@ class SettingsStore(private val context: Context) {
         it[Keys.readerSize] = value.size
         it[Keys.readerSpacing] = value.spacing.name
         it[Keys.readerSpeed] = value.speed
+    }
+    suspend fun setAudio(value: AudioSettings) = save {
+        it[Keys.audioSpeed] = value.speed
+        it[Keys.audioSkipSilence] = value.skipSilence
+        it[Keys.equalizer] = value.sound.isOn
+        it[Keys.equalizerPreset] = value.sound.preset.name
+        it[Keys.equalizerCurve] = SoundSettings.write(value.sound.custom)
+        it[Keys.bassBoost] = value.sound.bass
+        it[Keys.volumeBoost] = value.sound.boost
     }
     suspend fun setDoh(value: DoHConfig) = save {
         it[Keys.dohProvider] = value.provider.name
@@ -225,7 +267,7 @@ class SettingsStore(private val context: Context) {
     suspend fun setLastFilterUpdate(value: Long) = save { it[Keys.lastFilterUpdate] = value }
     suspend fun setCheckUpdates(value: Boolean) = save { it[Keys.checkUpdates] = value }
     suspend fun setLastUpdateCheck(value: Long) = save { it[Keys.lastUpdateCheck] = value }
-    suspend fun setSkippedUpdate(value: Int) = save { it[Keys.skippedUpdate] = value }
+    suspend fun setToldUpdate(value: Int) = save { it[Keys.toldUpdate] = value }
 
     suspend fun setAdBlockForHost(host: String, enabled: Boolean) = save {
         val current = it[Keys.adBlockOffHosts] ?: emptySet()

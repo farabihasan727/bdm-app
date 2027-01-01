@@ -58,10 +58,8 @@ fun PlayerPanel(shape: PictureShape, onShape: (PictureShape) -> Unit, subtitleSi
                 Title("Subtitle size")
                 Chips(SubtitleSize.entries, subtitleSize, { it.label }) { scope.launch { Graph.settings.setSubtitleSize(it) } }
             }
-            if (!item.isAudio) {
-                Title("Picture")
-                Chips(PictureShape.entries, shape, { it.label }, onShape)
-            }
+            Title("Picture")
+            Chips(PictureShape.entries, shape, { it.label }, onShape)
             Title("Speed")
             Chips(playbackSpeeds, manager.speed, ::speedLabel) { manager.chooseSpeed(it) }
             Title("Brightness")

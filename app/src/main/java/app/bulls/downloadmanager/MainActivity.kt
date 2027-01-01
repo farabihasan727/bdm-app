@@ -70,6 +70,8 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         started = true
+        Graph.updateNotice.isVisible = true
+        Graph.scope.launch { Graph.updateNotice.look() }
         chooseScreenSpeed()
         Graph.tabs.onVisible()
         Graph.player.setPictureEnabled(true)
@@ -83,11 +85,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         started = false
+        Graph.updateNotice.isVisible = false
         Graph.tabs.onHidden()
         // Whoever picks up the phone next must not find the vault open.
         Graph.vaultLock.lock()
         Graph.passwordLock.lock()
-        if (Graph.player.item?.isSecret == true) Graph.player.close()
+        // Private sound may go on, as "Private Audio". A private picture may not.
+        if (Graph.player.item?.isSecret == true && !Graph.player.isListening) Graph.player.close()
         if (keepSound) Graph.player.setPictureEnabled(false) else Graph.player.pause()
         super.onStop()
     }
@@ -186,6 +190,9 @@ class MainActivity : ComponentActivity() {
 
     private fun handle(intent: Intent) {
         when (intent.action) {
+            ACTION_SHOW_PLAYER -> Graph.player.expand()
+            // Opened again from the list of recent apps, Android repeats the old tap. That was answered already.
+            ACTION_SHOW_UPDATE -> if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) Graph.updateNotice.isWanted = true
             ACTION_SHOW_DOWNLOADS -> section = Section.DOWNLOADS
             Intent.ACTION_SEND -> {
                 section = Section.LINK
@@ -212,5 +219,6 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val ACTION_SHOW_DOWNLOADS = "app.bulls.SHOW_DOWNLOADS"
         const val ACTION_SHOW_PLAYER = "app.bulls.SHOW_PLAYER"
+        const val ACTION_SHOW_UPDATE = "app.bulls.SHOW_UPDATE"
     }
 }

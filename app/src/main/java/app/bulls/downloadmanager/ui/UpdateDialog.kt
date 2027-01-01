@@ -51,11 +51,13 @@ fun UpdateDialog(close: () -> Unit) {
         if (state is UpdateState.Downloading) watched = true
         if (state is UpdateState.Ready && watched) {
             watched = false
+            // Android closes the app when it is given the permission to install. The window then comes back once more.
+            Graph.scope.launch { Graph.settings.setToldUpdate(0) }
             install()
         }
     }
     val later = {
-        updater.found?.let { update -> Graph.scope.launch { Graph.settings.setSkippedUpdate(update.code) } }
+        updater.found?.let { update -> Graph.scope.launch { Graph.settings.setToldUpdate(update.code) } }
         close()
     }
 

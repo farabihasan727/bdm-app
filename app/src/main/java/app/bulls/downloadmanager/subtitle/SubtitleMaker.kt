@@ -197,7 +197,7 @@ class SubtitleMaker(
                 val made = MadeSubtitles.decode(task.madeSubtitles)
                 // The one this app made before gives up its name. A file from anywhere else is never overwritten.
                 made[language]?.let { storage.delete(it) }
-                val saved = storage.publish(file, name, FileNames.mimeOf(name), NameConflict.RENAME, FileCategory.of(task.fileName, task.mimeType))
+                val saved = storage.publish(file, name, FileNames.mimeOf(name), NameConflict.RENAME, FileCategory.of(task.fileName, task.mimeType), beside = task.outputUri)
                 val all = MadeSubtitles.encode(linkedMapOf(language to saved.uri) + (made - language))
                 tasks.setMadeSubtitles(task.id, all)
                 player.replaceSubtitles(source, task.copy(madeSubtitles = all).playSubtitles())

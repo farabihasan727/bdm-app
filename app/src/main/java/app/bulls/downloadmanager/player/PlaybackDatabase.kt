@@ -26,6 +26,12 @@ interface PositionDao {
     @Query("SELECT * FROM positions WHERE mediaKey = :key")
     suspend fun get(key: String): SavedPosition?
 
+    @Query("SELECT * FROM positions WHERE mediaKey IN (:keys)")
+    suspend fun find(keys: List<String>): List<SavedPosition>
+
+    @Query("DELETE FROM positions WHERE mediaKey = :key")
+    suspend fun forget(key: String)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun save(position: SavedPosition)
 

@@ -81,7 +81,7 @@ data class SpaceCheck(val available: Long, val short: Shortage?) {
 }
 
 /**
- * Decides where finished files go and puts them there: Download/BULLS through MediaStore, or a folder the user picked,
+ * Decides where finished files go and puts them there: Download/BDM through MediaStore, or a folder the user picked,
  * which can be on an SD card.
  */
 class StorageAndCategoryManager(private val context: Context, private val settings: SettingsStore) {
@@ -103,6 +103,7 @@ class StorageAndCategoryManager(private val context: Context, private val settin
 
     /**
      * Moves [file] to the chosen folder. [category] overrides the type folder, so subtitles land next to their video.
+     * [beside] is the address of that video: one from before version 3.3 is still in the old folder.
      */
     suspend fun publish(
         file: File,
@@ -111,12 +112,14 @@ class StorageAndCategoryManager(private val context: Context, private val settin
         conflict: NameConflict = NameConflict.RENAME,
         category: FileCategory = FileCategory.of(fileName, mimeType),
         canDownloadAgain: Boolean = true,
+        beside: String? = null,
     ): SavedFile = withContext(Dispatchers.IO) {
         val config = settings.flow.first()
         val source = Original(file, canDownloadAgain)
         val chosen = config.saveFolder
         val saved = if (chosen == null) {
-            put(publicPlace(config, category), source, fileName, mimeType, conflict)
+            val folder = if (beside != null && isInOldFolder(Uri.parse(beside))) OLD_FOLDER else FOLDER
+            put(publicPlace(config, category, folder), source, fileName, mimeType, conflict)
         } else {
             try {
                 put(treePlace(Uri.parse(chosen), config, category), source, fileName, mimeType, conflict)
@@ -190,13 +193,45 @@ class StorageAndCategoryManager(private val context: Context, private val settin
         return true
     }
 
+    /**
+     * Versions before 3.3 saved in Download/BULLS. Once, whoever still has that folder gets Download/BDM for new files.
+     * A folder that the user picked anywhere else stays. No file is moved, and every old file keeps its address.
+     */
+    suspend fun leaveOldFolder() = withContext(Dispatchers.IO) {
+        val config = settings.flow.first()
+        if (config.newFolderSince > 0) return@withContext
+        val isOld = config.saveFolder?.let { isOldFolder(Uri.parse(it)) } == true
+        // The permission for it is kept, because its files are still in the list.
+        settings.startNewFolder(System.currentTimeMillis(), forgetsChosen = isOld)
+        if (config.saveFolder != null && !isOld) return@withContext
+        try {
+            // Only so that "Open folder" has something to show. The first download makes it too, if this is not allowed.
+            @Suppress("DEPRECATION")
+            File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), FOLDER).mkdirs()
+        } catch (_: RuntimeException) {
+            // Some phones refuse it loudly.
+        }
+    }
+
+    private fun isOldFolder(tree: Uri): Boolean = try {
+        DocumentsContract.getTreeDocumentId(tree).trimEnd('/').equals("$PRIMARY:$OLD_DEFAULT_FOLDER", ignoreCase = true)
+    } catch (_: IllegalArgumentException) {
+        false
+    }
+
+    private fun isInOldFolder(file: Uri): Boolean = try {
+        (ownFile(file)?.path ?: mediaPath(file))?.contains("/$OLD_DEFAULT_FOLDER/", ignoreCase = true) == true
+    } catch (_: Exception) {
+        false
+    }
+
     fun folderLabel(config: AppSettings): String {
         val id = config.saveFolder?.let { DocumentsContract.getTreeDocumentId(Uri.parse(it)) } ?: return DEFAULT_FOLDER
         val path = id.substringAfter(':')
         return listOf(if (id.substringBefore(':') == PRIMARY) "Phone" else "SD card", path).filter { it.isNotEmpty() }.joinToString("/")
     }
 
-    /** The folder as file managers write it, such as /storage/emulated/0/Download/BULLS. */
+    /** The folder as file managers write it, such as /storage/emulated/0/Download/BDM. */
     fun fullPath(config: AppSettings): String = pathOf(folderId(config))
 
     /** "primary:Download/a.mp4" becomes /storage/emulated/0/Download/a.mp4, and "1A2B-3C4D:a.mp4" /storage/1A2B-3C4D/a.mp4. */
@@ -213,7 +248,7 @@ class StorageAndCategoryManager(private val context: Context, private val settin
         .setDataAndType(DocumentsContract.buildDocumentUri(PHONE_FILES, folderId(config)), DocumentsContract.Document.MIME_TYPE_DIR)
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
 
-    /** The volume and the path in it, such as "primary:Download/BULLS". */
+    /** The volume and the path in it, such as "primary:Download/BDM". */
     private fun folderId(config: AppSettings): String =
         config.saveFolder?.let { DocumentsContract.getTreeDocumentId(Uri.parse(it)) } ?: "$PRIMARY:$DEFAULT_FOLDER"
 
@@ -265,10 +300,10 @@ class StorageAndCategoryManager(private val context: Context, private val settin
 
     // endregion
 
-    // region Download/BULLS
+    // region Download/BDM
 
-    private fun publicPlace(config: AppSettings, category: FileCategory): Place {
-        val folder = if (config.sortByType) "$FOLDER/${category.folder}" else FOLDER
+    private fun publicPlace(config: AppSettings, category: FileCategory, base: String = FOLDER): Place {
+        val folder = if (config.sortByType) "$base/${category.folder}" else base
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) MediaStorePlace(folder) else FolderPlace(folder)
     }
 
@@ -490,7 +525,8 @@ class StorageAndCategoryManager(private val context: Context, private val settin
         val isOnCard: Boolean get() = path.startsWith("/storage/") && !path.startsWith("/storage/emulated/") && !path.startsWith("/storage/self/")
     }
 
-    suspend fun locate(uri: String, fileName: String): Location = withContext(Dispatchers.IO) {
+    /** [savedAt] is when the download ended. It only matters for a file that Android no longer knows. */
+    suspend fun locate(uri: String, fileName: String, savedAt: Long): Location = withContext(Dispatchers.IO) {
         val source = Uri.parse(uri)
         val path = try {
             ownFile(source)?.absolutePath
@@ -505,7 +541,11 @@ class StorageAndCategoryManager(private val context: Context, private val settin
             null
         }
         // Android has forgotten the file. It was in this folder.
-        Location(path ?: "${pathOf("$PRIMARY:$DEFAULT_FOLDER")}/$fileName", bytes != null, bytes ?: -1L)
+        val lastKnown = path ?: run {
+            val folder = if (savedAt in 1 until settings.flow.first().newFolderSince) OLD_DEFAULT_FOLDER else DEFAULT_FOLDER
+            "${pathOf("$PRIMARY:$folder")}/$fileName"
+        }
+        Location(lastKnown, bytes != null, bytes ?: -1L)
     }
 
     // endregion
@@ -525,11 +565,15 @@ class StorageAndCategoryManager(private val context: Context, private val settin
     // endregion
 
     companion object {
-        const val DEFAULT_FOLDER = "Download/BULLS"
+        const val DEFAULT_FOLDER = "Download/BDM"
+
+        /** Where versions before 3.3 saved. What is in there stays there and keeps working through its own address. */
+        private const val OLD_DEFAULT_FOLDER = "Download/BULLS"
 
         /** Name of a file while it is moved. Leftovers with this name are incomplete. */
         const val MOVING = "moving"
-        private const val FOLDER = "BULLS"
+        private const val FOLDER = "BDM"
+        private const val OLD_FOLDER = "BULLS"
         private const val PRIMARY = "primary"
         private const val GONE = "The file is no longer there. It was deleted or moved."
         private const val PHONE_FILES = "com.android.externalstorage.documents"

@@ -45,21 +45,21 @@ private object LastChoice {
 
 /** Asks for the languages and starts the subtitle maker, or shows how far it is with this video. */
 @Composable
-fun SubtitleMakerSheet(source: SubtitleSource, title: String, isSecret: Boolean, askPermission: () -> Unit, close: () -> Unit) {
+fun SubtitleMakerSheet(source: SubtitleSource, title: String, isSecret: Boolean, askPermission: () -> Unit, isSound: Boolean = false, close: () -> Unit) {
     val maker = Graph.subtitleMaker
     val jobs by maker.jobs.collectAsState()
     val current = jobs.firstOrNull { it.job.source == source }
     ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
-            Text("Generate subtitles (.srt)", style = MaterialTheme.typography.titleLarge)
+            Text(if (isSound) "Generate transcript (.srt)" else "Generate subtitles (.srt)", style = MaterialTheme.typography.titleLarge)
             if (current != null) {
-                Progress(current)
+                Progress(current, isSound)
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     FilledTonalButton(onClick = { maker.cancel(source) }, modifier = Modifier.weight(1f)) { Text("Stop") }
                     Button(onClick = close, modifier = Modifier.weight(1f)) { Text("Hide") }
                 }
             } else {
-                Languages(title) { spoken, target ->
+                Languages(title, isSound) { spoken, target ->
                     askPermission()
                     maker.add(SubtitleJob(source, title, isSecret, spoken, target))
                 }
@@ -69,12 +69,13 @@ fun SubtitleMakerSheet(source: SubtitleSource, title: String, isSecret: Boolean,
 }
 
 @Composable
-private fun Progress(progress: SubtitleProgress) {
+private fun Progress(progress: SubtitleProgress, isSound: Boolean) {
     Column(Modifier.padding(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(subtitleStatus(progress))
         SubtitleBar(progress)
         Text(
-            "You can hide this, watch something or switch the screen off. The subtitles are turned on by themselves when they are ready.",
+            if (isSound) "You can hide this, listen to something or switch the screen off. The text appears in the player when it is ready."
+            else "You can hide this, watch something or switch the screen off. The subtitles are turned on by themselves when they are ready.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -90,7 +91,7 @@ fun SubtitleBar(progress: SubtitleProgress) {
 }
 
 @Composable
-private fun ColumnScope.Languages(title: String, start: (SpokenLanguage, TargetLanguage) -> Unit) {
+private fun ColumnScope.Languages(title: String, isSound: Boolean, start: (SpokenLanguage, TargetLanguage) -> Unit) {
     var spoken by remember { mutableStateOf(LastChoice.spoken) }
     var target by remember { mutableStateOf(LastChoice.target) }
     var missing by remember { mutableStateOf<MissingParts?>(null) }
@@ -106,7 +107,7 @@ private fun ColumnScope.Languages(title: String, start: (SpokenLanguage, TargetL
 
     Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(title, maxLines = 1, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text("Spoken in the video", style = MaterialTheme.typography.titleMedium)
+        Text(if (isSound) "Spoken in the recording" else "Spoken in the video", style = MaterialTheme.typography.titleMedium)
         Chips(SpokenLanguage.entries, spoken, { it.label }) { spoken = it }
         val hint = when {
             spoken?.let(target::modelFor) == SpeechModel.WHISPER_ENGLISH -> "Translated into English while listening. This takes longer, and the meaning can be wrong in places."
@@ -115,7 +116,7 @@ private fun ColumnScope.Languages(title: String, start: (SpokenLanguage, TargetL
             else -> null
         }
         if (hint != null) Hint(hint)
-        Text("Subtitle language", style = MaterialTheme.typography.titleMedium)
+        Text(if (isSound) "Language of the text" else "Subtitle language", style = MaterialTheme.typography.titleMedium)
         Chips(TargetLanguage.entries, target, { it.label }) { target = it }
         missing?.takeIf { !it.isEmpty }?.let { Hint("Only once: downloads the AI model (${formatBytes(it.remaining)}).") }
         Hint("Made by AI on this phone, free and without sending the sound anywhere. Names, songs and fast talk can be wrong.")

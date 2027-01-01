@@ -21,10 +21,14 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import app.bulls.downloadmanager.browser.PageBars
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+
+/** Without the space for the phone's own navigation below it. */
+internal val BOTTOM_BAR = 52.dp
 
 /**
  * The address bar and the bottom bar, which go away while the user scrolls down a page.
@@ -105,10 +109,11 @@ class HidingBars(private val scope: CoroutineScope, private val accessibility: A
 
 /**
  * The address bar above and the page below it. Both reach to the lower edge of the screen, and [bottomBar] says how much
- * of that the bottom bar covers, together with the phone's own navigation.
+ * of that the bottom bar covers, together with the phone's own navigation. [staying] is the part of it that does not
+ * leave: the small player.
  */
 @Composable
-fun BrowserFrame(bars: HidingBars, bottomBar: Dp, navigation: WindowInsets, keyboard: WindowInsets, page: @Composable () -> Unit, top: @Composable () -> Unit) {
+fun BrowserFrame(bars: HidingBars, bottomBar: Dp, staying: Dp, navigation: WindowInsets, keyboard: WindowInsets, page: @Composable () -> Unit, top: @Composable () -> Unit) {
     val color = MaterialTheme.colorScheme.background
     Layout(
         content = {
@@ -125,9 +130,11 @@ fun BrowserFrame(bars: HidingBars, bottomBar: Dp, navigation: WindowInsets, keyb
         val covered = bottomBar.roundToPx()
         val phone = navigation.getBottom(this).coerceAtMost(covered)
         bars.above = topPart.height
-        bars.below = covered - phone
+        // What stays at the lower edge when the bars are gone.
+        val rest = (phone + staying.roundToPx()).coerceAtMost(covered)
+        bars.below = covered - rest
         // The keyboard changes the height once, not with every step of its movement.
-        val under = maxOf(if (isExpanded) phone else covered, keyboard.getBottom(this))
+        val under = maxOf(if (isExpanded) rest else covered, keyboard.getBottom(this))
         val above = if (isExpanded) 0 else topPart.height
         val pagePart = pageItem.measure(Constraints.fixed(width, (height - above - under).coerceAtLeast(0)))
         layout(width, height) {
@@ -139,6 +146,9 @@ fun BrowserFrame(bars: HidingBars, bottomBar: Dp, navigation: WindowInsets, keyb
 
 /** For buttons at the lower edge of the page. They stay above the bottom bar, and go down together with it. */
 fun Modifier.aboveBottomBar(bars: HidingBars): Modifier = graphicsLayer { translationY = if (bars.isExpanded) -bars.gain * (1f - bars.hidden) else 0f }
+
+/** For the small player above the bottom bar. It goes down into the place of the bar and stays there. */
+fun Modifier.sinksIntoBottomBar(bars: HidingBars): Modifier = graphicsLayer { translationY = BOTTOM_BAR.toPx() * bars.hidden }
 
 /** For the bottom bar itself. */
 fun Modifier.leavesDownwards(bars: HidingBars): Modifier = graphicsLayer { translationY = size.height * bars.hidden }

@@ -156,6 +156,9 @@ object SubtitleText {
     fun srt(lines: List<SubtitleLine>): String =
         lines.withIndex().joinToString("\n") { (i, line) -> "${i + 1}\n${time(line.startMs, ',')} --> ${time(line.endMs, ',')}\n${line.text}\n" }
 
+    /** The lines with their times, for showing them as a text. */
+    fun lines(raw: String): List<SubtitleLine> = read(raw).map { SubtitleLine(it.start, it.end, it.text) }
+
     /** True for text a person reads. Players also load files of the same kind that list preview pictures. */
     fun isReadable(raw: String): Boolean {
         val cues = read(raw)

@@ -97,7 +97,10 @@ fun VaultScreen() {
             when {
                 !lock.isSetUp -> PinPage { PinSetup { lock.unlocked() } }
                 !lock.isUnlocked -> PinPage { PinEntry() }
-                else -> VaultList()
+                else -> {
+                    Box(Modifier.weight(1f)) { VaultList() }
+                    if (Graph.player.isListening) MiniPlayer(Modifier)
+                }
             }
         }
         // The app's normal message bar is behind this screen.
@@ -313,7 +316,7 @@ private fun VaultList() {
             }
         }
         items(list, key = { it.id }, contentType = { "video" }) { item ->
-            VaultRow(item, subtitleJobs.firstOrNull { it.job.source == SubtitleSource.Hidden(item.id) }, { renaming = item }, { deleting = item })
+            VaultRow(item, list, subtitleJobs.firstOrNull { it.job.source == SubtitleSource.Hidden(item.id) }, { renaming = item }, { deleting = item })
             HorizontalDivider()
         }
     }
@@ -327,6 +330,7 @@ private fun VaultList() {
             confirmButton = {
                 TextButton(onClick = {
                     haptics.confirm()
+                    Graph.player.fileGone(addressOf(item))
                     vault.delete(item)
                     deleting = null
                 }) { Text("Delete Permanently") }
@@ -336,10 +340,25 @@ private fun VaultList() {
     }
 }
 
+private fun addressOf(item: VaultItem) = Uri.fromFile(Graph.vault.fileOf(item)).toString()
+
+private val VaultItem.isAudio get() = mimeType.startsWith("audio")
+
+/** Only the number of the file is remembered for "continue where I stopped", never its name or folder. */
+private fun playItem(item: VaultItem) = PlayItem(
+    title = item.name.substringBeforeLast('.'),
+    options = listOf(PlayOption("Original", addressOf(item))),
+    positionKey = "vault:${item.id}",
+    isAudio = item.isAudio,
+    isSecret = true,
+    subtitles = Graph.vault.playSubtitles(item),
+    source = SubtitleSource.Hidden(item.id),
+)
+
 @Composable
-private fun VaultRow(item: VaultItem, subtitleJob: SubtitleProgress?, onRename: () -> Unit, onDelete: () -> Unit) {
+private fun VaultRow(item: VaultItem, list: List<VaultItem>, subtitleJob: SubtitleProgress?, onRename: () -> Unit, onDelete: () -> Unit) {
     val vault = Graph.vault
-    val isAudio = item.mimeType.startsWith("audio")
+    val isAudio = item.isAudio
     var menu by remember { mutableStateOf(false) }
 
     var makingSubtitles by remember { mutableStateOf(false) }
@@ -350,23 +369,14 @@ private fun VaultRow(item: VaultItem, subtitleJob: SubtitleProgress?, onRename: 
         SubtitleMakerSheet(SubtitleSource.Hidden(item.id), item.name.substringBeforeLast('.'), isSecret = true, askPermission = {}) { makingSubtitles = false }
     }
 
-    fun play() = scope.launch {
+    fun play(asAudio: Boolean = false) = scope.launch {
         // Looks into the vault's folder, so it does not run on the thread that draws the screen.
-        val subtitles = withContext(Dispatchers.IO) { vault.playSubtitles(item) }
+        val queue = if (isAudio) list.filter { it.isAudio } else listOf(item)
+        val items = withContext(Dispatchers.IO) { queue.map { playItem(it) } }
         // The app may have left the screen in the meantime, and that locks the vault.
         if (!Graph.vaultLock.isUnlocked) return@launch
         Graph.tabs.pauseMedia()
-        Graph.player.open(
-            PlayItem(
-                title = item.name.substringBeforeLast('.'),
-                options = listOf(PlayOption("Original", Uri.fromFile(vault.fileOf(item)).toString())),
-                positionKey = "vault:${item.id}",
-                isAudio = isAudio,
-                isSecret = true,
-                subtitles = subtitles,
-                source = SubtitleSource.Hidden(item.id),
-            ),
-        )
+        if (isAudio) Graph.player.listen(items, queue.indexOf(item)) else Graph.player.open(items.first(), asAudio = asAudio)
     }
 
     Row(
@@ -388,9 +398,14 @@ private fun VaultRow(item: VaultItem, subtitleJob: SubtitleProgress?, onRename: 
             DropdownMenu(menu, { menu = false }) {
                 DropdownMenuItem({ Text("Unhide / Export to Gallery") }, {
                     menu = false
+                    Graph.player.fileGone(addressOf(item))
                     vault.unhide(item)
                 }, leadingIcon = { AppIcon(R.drawable.ic_eye, null) })
                 if (!isAudio) {
+                    DropdownMenuItem({ Text("Play as Audio") }, {
+                        menu = false
+                        play(asAudio = true)
+                    }, leadingIcon = { AppIcon(R.drawable.ic_headphones, null) })
                     DropdownMenuItem({ Text("Generate Subtitles (.srt)") }, {
                         menu = false
                         makingSubtitles = true

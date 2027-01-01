@@ -13,6 +13,7 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import app.bulls.downloadmanager.Graph
@@ -21,6 +22,11 @@ import app.bulls.downloadmanager.R
 
 /** Shows the media notification and keeps the app's own player running with the screen off. */
 class PlaybackService : MediaSessionService() {
+    override fun onCreate() {
+        super.onCreate()
+        setMediaNotificationProvider(DefaultMediaNotificationProvider(this).apply { setSmallIcon(R.drawable.ic_music) })
+    }
+
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = Graph.player.session
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -28,7 +34,10 @@ class PlaybackService : MediaSessionService() {
         return super.onStartCommand(intent, flags, startId)
     }
 
+    /** Music goes on when the app is wiped out of the recent apps, as in every music app. Videos and private sound stop. */
     override fun onTaskRemoved(rootIntent: Intent?) {
+        val player = Graph.player
+        if (player.isListening && player.isPlaying && player.item?.isSecret == false) return
         Graph.player.close()
         stopSelf()
     }

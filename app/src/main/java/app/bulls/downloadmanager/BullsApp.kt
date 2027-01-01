@@ -40,13 +40,16 @@ import app.bulls.downloadmanager.passwords.PasswordDatabase
 import app.bulls.downloadmanager.passwords.PasswordLock
 import app.bulls.downloadmanager.passwords.PasswordRepository
 import app.bulls.downloadmanager.player.PlaybackDatabase
+import app.bulls.downloadmanager.player.LyricsFinder
 import app.bulls.downloadmanager.player.PlayerManager
+import app.bulls.downloadmanager.player.TrackLibrary
 import app.bulls.downloadmanager.subtitle.AudioPcmExtractor
 import app.bulls.downloadmanager.subtitle.CheckedDownloader
 import app.bulls.downloadmanager.subtitle.SubtitleMaker
 import app.bulls.downloadmanager.subtitle.SubtitleModelManager
 import app.bulls.downloadmanager.ui.Motion
 import app.bulls.downloadmanager.update.AppUpdater
+import app.bulls.downloadmanager.update.UpdateNotice
 import app.bulls.downloadmanager.util.AppSharing
 import app.bulls.downloadmanager.util.DeviceState
 import app.bulls.downloadmanager.util.ErrorLog
@@ -118,7 +121,8 @@ object Graph {
     val secureDns: SecureDns by lazy { SecureDns(settings, device, scope) }
     val device: DeviceState by lazy { DeviceState(context) }
     private val playbackDatabase by lazy { Room.databaseBuilder(context, PlaybackDatabase::class.java, "playback.db").build() }
-    val player: PlayerManager by lazy { PlayerManager(context, playbackDatabase.positions()) }
+    val player: PlayerManager by lazy { PlayerManager(context, playbackDatabase.positions(), settings, TrackLibrary(context)) }
+    val lyrics: LyricsFinder by lazy { LyricsFinder(context) }
     val ytDlp: YtDlp by lazy { YtDlp(context, settings, secureDns::proxyUrl) }
     private val segmentStore by lazy { DownloadManager.RoomSegmentStore(database.segments()) }
     private val httpEngine by lazy { HttpEngine(http, segmentStore, device::progressInterval) }
@@ -147,6 +151,7 @@ object Graph {
     private val scripts by lazy { ProtectedAssetLoader(context.assets, BuildConfig.SCRIPT_KEY) }
     val adBlocker: AdBlocker by lazy { AdBlocker(context, http, settings, YouTubeAdBlockScriptManager(context, http, scripts, scope), scope) }
     val updater: AppUpdater by lazy { AppUpdater.create(context, http, scope) }
+    val updateNotice: UpdateNotice by lazy { UpdateNotice(updater, settings) { DownloadNotifications.showUpdate(context, it) } }
     val passwordLock by lazy { PasswordLock() }
     val passwords: PasswordRepository by lazy {
         PasswordRepository(Room.databaseBuilder(context, PasswordDatabase::class.java, "passwords.db").build().passwords(), PasswordCipher { PasswordCipher.phoneKey() })
@@ -194,13 +199,14 @@ object Graph {
         // Before anything else uses the internet.
         secureDns.start()
         adBlocker.start()
-        scope.launch { AppUpdater.checkDaily(updater, settings) }
         // Opened before the first page needs it, so the page does not have to wait.
         scope.launch {
             scripts.bytes(PageScript.FILE)
             scripts.bytes(LoginScript.FILE)
         }
         scope.launch {
+            // Before a download can go on, because it has to know its folder.
+            storage.leaveOldFolder()
             downloads.requeueInterrupted()
             vault.recover()
             database.browser().trimHistory()

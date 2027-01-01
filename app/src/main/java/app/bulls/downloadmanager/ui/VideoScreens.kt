@@ -59,7 +59,6 @@ import app.bulls.downloadmanager.player.PictureShape
 import app.bulls.downloadmanager.player.SeekGestures
 import app.bulls.downloadmanager.player.VideoView
 import app.bulls.downloadmanager.player.VideoZoom
-import java.util.Locale
 import kotlin.math.abs
 import kotlinx.coroutines.delay
 
@@ -155,13 +154,6 @@ private fun SeekPreview(target: Long, from: Long, duration: Long, modifier: Modi
             Text("${clock(target)} / ${clock(duration)}", color = OverVideo.content)
         }
     }
-}
-
-/** 02:05, or 1:02:05 for long videos. */
-private fun clock(millis: Long): String {
-    val seconds = millis.coerceAtLeast(0) / 1000
-    val short = "%02d:%02d".format(Locale.US, seconds / 60 % 60, seconds % 60)
-    return if (seconds >= 3600) "${seconds / 3600}:$short" else short
 }
 
 @Composable
@@ -294,7 +286,7 @@ fun PlayerScreen(inPip: Boolean, subtitleSize: SubtitleSize) {
             },
             update = { frame ->
                 frame.gesturesEnabled = !inPip
-                frame.zoomEnabled = !item.isAudio
+                frame.zoomEnabled = true
                 frame.keepScreenOn = manager.isPlaying || motion.target != null
                 val video = frame.getChildAt(0) as VideoView
                 if (video.player !== player) {
@@ -343,6 +335,7 @@ fun PlayerScreen(inPip: Boolean, subtitleSize: SubtitleSize) {
                     }
                 }
                 if (item.source != null && !item.isAudio) BarButton(R.drawable.ic_subtitles, "Generate subtitles") { makingSubtitles = true }
+                if (manager.error == null) BarButton(R.drawable.ic_headphones, "Play as audio") { manager.playAsAudio() }
                 BarButton(if (motion.isMuted) R.drawable.ic_volume_off else R.drawable.ic_volume_up, if (motion.isMuted) "Unmute" else "Mute") {
                     motion.mute(!motion.isMuted)
                     hint.show(if (motion.isMuted) "Muted" else "Unmuted")

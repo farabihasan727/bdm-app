@@ -44,7 +44,7 @@ data class FileDetails(
 class FileInspector(private val context: Context, private val storage: StorageAndCategoryManager) {
 
     suspend fun details(task: DownloadTask): FileDetails = withContext(Dispatchers.IO) {
-        val location = storage.locate(task.outputUri.orEmpty(), task.fileName)
+        val location = storage.locate(task.outputUri.orEmpty(), task.fileName, task.finishedAt)
         FileDetails(
             name = task.fileName,
             kind = FileFacts.kind(task),

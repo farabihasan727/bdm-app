@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
+    <!-- Covers Download/BDM, and Download/BULLS with the files from before version 3.3. -->
     <external-path name="downloads" path="Download/" />
     <!-- Only the copy of this app that "Share the app" makes. Nothing else is ever put into this folder. -->
     <cache-path name="shared_app" path="shared_app/" />
