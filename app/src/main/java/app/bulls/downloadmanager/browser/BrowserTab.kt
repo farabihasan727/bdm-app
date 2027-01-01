@@ -1,9 +1,12 @@
 package app.bulls.downloadmanager.browser
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.os.Bundle
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.webkit.WebView
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -14,6 +17,7 @@ import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.ScriptHandler
 import app.bulls.downloadmanager.extractor.MediaInfo
 import app.bulls.downloadmanager.extractor.SubtitleTrack
+import app.bulls.downloadmanager.reader.ReaderPage
 import kotlinx.coroutines.Job
 
 /** What the user reads instead of WebView's own error page. */
@@ -67,6 +71,13 @@ class BrowserTab(val id: Long, val incognito: Boolean, initialUrl: String, initi
     var webView by mutableStateOf<BrowserWebView?>(null)
     var icon by mutableStateOf<Bitmap?>(null)
 
+    /** The reading view that lies over this page. Null when the page itself is shown. */
+    var reader by mutableStateOf<ReaderPage?>(null)
+    var isPreparingReader by mutableStateOf(false)
+
+    /** True after the user pulled the page down, until it has loaded or failed. */
+    var isRefreshing by mutableStateOf(false)
+
     /** Goes up with every new picture, so the tab switcher knows when to show it. */
     var pictureNumber by mutableIntStateOf(0)
 
@@ -105,6 +116,9 @@ class BrowserTab(val id: Long, val incognito: Boolean, initialUrl: String, initi
     internal var problemAt = 0L
     internal var crashedAt = 0L
 
+    /** Counts the pulls, so an old time limit does not end a newer one. */
+    internal var pullNumber = 0
+
     /** Set while a new window waits for the pop-up check. */
     internal var opener: BrowserTab? = null
 
@@ -130,6 +144,48 @@ class BrowserWebView(context: Context) : WebView(context) {
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(if (keepPlaying) View.VISIBLE else visibility)
     }
+
+    /** Set while the page is on the screen. */
+    var pullListener: PullListener? = null
+    private val pull = PullGesture(ViewConfiguration.get(context).scaledTouchSlop.toFloat())
+    private val isAtTop: Boolean get() = scrollY == 0 && !canScrollVertically(-1)
+
+    /** Chrome calls this when the page and everything in it had no use for a movement of the finger. */
+    override fun onOverScrolled(scrollX: Int, scrollY: Int, clampedX: Boolean, clampedY: Boolean) {
+        if (clampedY && scrollY == 0) pull.onNothingScrolled()
+        super.onOverScrolled(scrollX, scrollY, clampedX, clampedY)
+    }
+
+    @SuppressLint("ClickableViewAccessibility") // Taps go on to the page as before.
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        val listener = pullListener ?: return super.onTouchEvent(event)
+        val wasPulling = pull.isPulling
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                isTaken = false
+                pull.onDown(event.x, event.y, listener.isAllowed && isAtTop)
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> pull.onSecondFinger()
+            MotionEvent.ACTION_MOVE -> if (pull.onMove(event.x, event.y, event.pointerCount, listener.isAllowed && isAtTop)) {
+                // From here on the finger belongs to the pull. The page must not take the rest for a tap or a long press.
+                isTaken = true
+                val end = MotionEvent.obtain(event)
+                end.action = MotionEvent.ACTION_CANCEL
+                super.onTouchEvent(end)
+                end.recycle()
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                pull.onEnd()
+                if (wasPulling) listener.onRelease(event.actionMasked == MotionEvent.ACTION_CANCEL)
+            }
+        }
+        if (pull.isPulling) listener.onPull(pull.distance)
+        else if (wasPulling && event.actionMasked != MotionEvent.ACTION_UP && event.actionMasked != MotionEvent.ACTION_CANCEL) listener.onRelease(isCancelled = true)
+        return if (isTaken) true else super.onTouchEvent(event)
+    }
+
+    /** The rest of this touch is not for the page. */
+    private var isTaken = false
 }
 
 /** The tab the user closed last, kept for a moment so it can come back. */

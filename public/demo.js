@@ -37,6 +37,11 @@
   let shown = 0;
   let speed = 21;
   function step(now) {
+    // Paused or offline since this picture was asked for: nothing moves any more.
+    if (isPaused || !isOnline) {
+      frame = 0;
+      return draw(speed);
+    }
     const seconds = Math.min(0.1, (now - last) / 1000);
     last = now;
     parts = parts.map((part, i) => Math.min(1, part + (seconds * SPEEDS[i]) / 11));
@@ -92,6 +97,23 @@
     const isEnglish = button.dataset.as === 'english';
     one('said').textContent = isEnglish ? 'How far will the boat go today?' : 'নৌকাটা আজ কত দূর যাবে?';
     one('said').lang = isEnglish ? 'en' : 'bn';
+  });
+
+  // A link from one of the two sites, and what the app shows for it.
+  let looking = 0;
+  one('from').addEventListener('click', ({ target }) => {
+    const button = target.closest('button');
+    if (!button) return;
+    choose(one('from'), button);
+    clearTimeout(looking);
+    one('address').textContent = button.dataset.link;
+    one('title').textContent = `${button.textContent} reel`;
+    one('got').classList.add('empty');
+  });
+  one('fetch').addEventListener('click', () => {
+    one('got').classList.add('empty');
+    clearTimeout(looking);
+    looking = setTimeout(() => one('got').classList.remove('empty'), calm.matches ? 0 : 500);
   });
 
   one('sizes').addEventListener('click', ({ target }) => {

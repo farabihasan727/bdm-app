@@ -5,6 +5,7 @@ import androidx.compose.runtime.Immutable
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -12,6 +13,10 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import app.bulls.downloadmanager.net.DoHConfig
 import app.bulls.downloadmanager.net.DoHProvider
+import app.bulls.downloadmanager.reader.ReaderFont
+import app.bulls.downloadmanager.reader.ReaderLook
+import app.bulls.downloadmanager.reader.ReaderSpacing
+import app.bulls.downloadmanager.reader.ReaderTheme
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -66,6 +71,8 @@ data class AppSettings(
     /** Language code of the subtitles that were chosen last. */
     val subtitleLanguage: String = "",
     val subtitleSize: SubtitleSize = SubtitleSize.MEDIUM,
+    /** Reading mode in the browser. */
+    val reader: ReaderLook = ReaderLook(),
     /** True once the battery question has been shown. */
     val batteryAsked: Boolean = false,
     val doh: DoHConfig = DoHConfig(),
@@ -103,6 +110,11 @@ class SettingsStore(private val context: Context) {
         val autoSubtitles = booleanPreferencesKey("auto_subtitles")
         val subtitleLanguage = stringPreferencesKey("subtitle_language")
         val subtitleSize = stringPreferencesKey("subtitle_size")
+        val readerTheme = stringPreferencesKey("reader_theme")
+        val readerFont = stringPreferencesKey("reader_font")
+        val readerSize = intPreferencesKey("reader_size")
+        val readerSpacing = stringPreferencesKey("reader_spacing")
+        val readerSpeed = floatPreferencesKey("reader_speed")
         val dohProvider = stringPreferencesKey("doh_provider")
         val dohCustomUrl = stringPreferencesKey("doh_custom_url")
         val dohStronger = booleanPreferencesKey("doh_stronger")
@@ -142,6 +154,13 @@ class SettingsStore(private val context: Context) {
         autoSubtitles = this[Keys.autoSubtitles] ?: true,
         subtitleLanguage = this[Keys.subtitleLanguage].orEmpty(),
         subtitleSize = SubtitleSize.entries.firstOrNull { it.name == this[Keys.subtitleSize] } ?: SubtitleSize.MEDIUM,
+        reader = ReaderLook(
+            ReaderTheme.entries.firstOrNull { it.name == this[Keys.readerTheme] },
+            ReaderFont.entries.firstOrNull { it.name == this[Keys.readerFont] } ?: ReaderFont.SANS,
+            (this[Keys.readerSize] ?: 18).coerceIn(ReaderLook.SMALLEST, ReaderLook.LARGEST),
+            ReaderSpacing.entries.firstOrNull { it.name == this[Keys.readerSpacing] } ?: ReaderSpacing.COMFORTABLE,
+            this[Keys.readerSpeed]?.takeIf { it in ReaderLook.speeds } ?: 1f,
+        ),
         batteryAsked = this[Keys.batteryAsked] ?: false,
         doh = DoHConfig(
             DoHProvider.entries.firstOrNull { it.name == this[Keys.dohProvider] } ?: DoHProvider.OFF,
@@ -180,6 +199,13 @@ class SettingsStore(private val context: Context) {
     suspend fun setAutoSubtitles(value: Boolean) = save { it[Keys.autoSubtitles] = value }
     suspend fun setSubtitleLanguage(value: String) = save { it[Keys.subtitleLanguage] = value }
     suspend fun setSubtitleSize(value: SubtitleSize) = save { it[Keys.subtitleSize] = value.name }
+    suspend fun setReader(value: ReaderLook) = save {
+        if (value.theme == null) it.remove(Keys.readerTheme) else it[Keys.readerTheme] = value.theme.name
+        it[Keys.readerFont] = value.font.name
+        it[Keys.readerSize] = value.size
+        it[Keys.readerSpacing] = value.spacing.name
+        it[Keys.readerSpeed] = value.speed
+    }
     suspend fun setDoh(value: DoHConfig) = save {
         it[Keys.dohProvider] = value.provider.name
         it[Keys.dohCustomUrl] = value.customUrl

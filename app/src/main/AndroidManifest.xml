@@ -20,6 +20,13 @@
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="28" />
 
+    <!-- Android 11 and later hide the speech engines from apps that do not name them here. Reading Mode reads aloud with them. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
+
     <application
         android:name=".BullsApp"
         android:allowBackup="false"

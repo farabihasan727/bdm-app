@@ -1,6 +1,6 @@
 # BULL DOWNLOAD MANAGER (BDM)
 
-<img src="public/icon.png" width="96" alt="">
+<img src="app/src/main/res/drawable-nodpi/logo.png" width="96" alt="">
 
 An ad-free browser and download manager for Android 8.0 and newer, written in Kotlin with Jetpack Compose. Free, without an account and without tracking.
 
@@ -16,6 +16,7 @@ An ad-free browser and download manager for Android 8.0 and newer, written in Ko
 - Plays videos with gestures, zoom and background sound
 - Hides videos in a vault behind a PIN or fingerprint
 - Writes subtitles with AI on the phone, as spoken or in English
+- Shows articles in a reading view with four themes and Bangla letters, and reads them aloud with the phone's own voices
 - Encrypted DNS, tabs, incognito tabs, and an encrypted password manager
 
 Save only what is yours or what the owner allows. The app is not connected to any video site.
@@ -39,19 +40,22 @@ The APKs appear in `app/build/outputs/apk/release`. They are signed with your ow
 | --- | --- |
 | `app` | The Android app |
 | `app/src/main/scripts` | The scripts that run inside web pages |
+| `app/src/main/assets` | Mozilla's Readability.js, exactly as Mozilla publishes it |
 | `tools` | The build script and the GitHub workflow |
 | `public`, `api` | The download website, for Vercel |
 
 ## Publishing a version
 
-Upload a new `BDM.zip`. The workflow puts its files into the repository, builds and signs both APKs, and makes a release with the text of `WHATS_NEW.md`. The website shows it within five minutes, and the app itself offers it to everyone within a day.
+Upload a new `BDM.zip`. The workflow puts its files into the repository, builds and signs both APKs, and makes a release with the text of `WHATS_NEW.md`. The download website shows it within five minutes, and the app itself offers it to everyone within a day.
 
 Do not delete old releases: GitHub forgets their download numbers, and the total on the website becomes smaller.
-
-To run the site for another repository, change its name in `public/site.js`, `public/index.html` and `api/release.js`.
 
 ## Licence
 
 Copyright © 2026 farabihasan727
 
 This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. It is distributed without any warranty. See [LICENSE](LICENSE), and [THIRD_PARTY.md](THIRD_PARTY.md) for the work of others that it contains.
+
+### Name and logo
+
+The licence is for the code. It does not cover the names "BULL DOWNLOAD MANAGER" and "BDM" or the bull logo and the app icon. If you publish a changed version, give it your own name, logo and application id, so that nobody takes it for this app. See [NAME-AND-LOGO.md](NAME-AND-LOGO.md).

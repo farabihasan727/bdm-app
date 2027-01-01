@@ -34,7 +34,7 @@ android {
         // Every cloud build gets a higher number, so a new APK installs over the old one. It starts at 1000, above the
         // builds of the earlier private repository.
         versionCode = 1000 + (System.getenv("GITHUB_RUN_NUMBER") ?: "0").toInt()
-        versionName = "2.9.${System.getenv("GITHUB_RUN_NUMBER") ?: "0"}"
+        versionName = "3.0.${System.getenv("GITHUB_RUN_NUMBER") ?: "0"}"
         buildConfigField("String", "SCRIPT_KEY", "\"$scriptKey\"")
         buildConfigField("String", "REPOSITORY", "\"$repository\"")
     }
@@ -152,6 +152,9 @@ androidComponents {
     }
 }
 
+file("src/main/assets/readability.js").let {
+    check(it.exists() && "function Readability" in it.readText()) { "app/src/main/assets/readability.js is missing or empty. It is Readability.js from https://github.com/mozilla/readability, unchanged." }
+}
 check(file("libs/sherpa-onnx.aar").exists()) { "Run tools/get-sherpa.sh once before the first build." }
 
 dependencies {

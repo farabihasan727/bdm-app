@@ -115,6 +115,14 @@ body::before { content: ''; position: absolute; z-index: -1; inset: 0 0 auto; he
 .panels { display: grid; gap: 1rem; }
 .panel { border-radius: 1.25rem; padding: 1.6rem 1.4rem; overflow: hidden; }
 .panel h3 { font-size: 1.6rem; }
+.social { display: grid; gap: 1.4rem; background: var(--sun); }
+.social .pick button[aria-pressed='true'] { background: var(--ink); border-color: var(--ink); color: #fff; }
+.paste { align-self: center; padding: 1.1rem; background: var(--paper); border-radius: 0.9rem; }
+.field { padding: 0.6rem 0.8rem; border: 2px solid var(--ink); border-radius: 6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; }
+.fetch { width: 100%; min-height: 3rem; margin-top: 0.7rem; background: var(--ink); color: #fff; border: 0; border-radius: 6px; font-weight: 700; font-size: 1.15rem; }
+.fetch:hover { background: #27496f; }
+.got { display: grid; grid-template-columns: 5.2rem 1fr; gap: 0.8rem; align-items: center; margin-top: 0.9rem; min-height: 3.3rem; transition: opacity 0.25s; }
+.got.empty { opacity: 0; visibility: hidden; }
 .ads { background: var(--sky); }
 .ads .switch { margin-top: 0.7rem; }
 .web { margin: 1.4rem auto -1.6rem; padding: 1.2rem 1.2rem 1.6rem; max-width: 24rem; background: #fff; border-radius: 0.8rem 0.8rem 0 0; }
@@ -194,6 +202,7 @@ footer img { width: min(80%, 20rem); height: auto; border-bottom: 0.55rem solid 
 .solid:hover, .near:hover { background: #27496f; }
 footer .share { margin: 0; }
 .links { display: flex; flex-wrap: wrap; gap: 0.4rem 1.5rem; margin-top: 1.5rem; }
+.rights { margin-top: 1rem; font-size: 1rem; max-width: 36rem; }
 footer a:not(.solid) { color: var(--ink); }
 .near { position: fixed; z-index: 2; left: 1rem; right: 1rem; bottom: 1rem; padding-block: 0.8rem; text-align: center; font-size: 1.2rem; transform: translateY(200%); visibility: hidden; transition: transform 0.25s, visibility 0.25s; }
 .near.here { transform: none; visibility: visible; }
@@ -217,6 +226,7 @@ footer a:not(.solid) { color: var(--ink); }
   .panels { grid-template-columns: repeat(6, 1fr); }
   .ads, .subs { grid-column: span 3; }
   .find, .vault, .quiet { grid-column: span 2; }
+  .social { grid-column: 1 / -1; grid-template-columns: 1.15fr 1fr; gap: 3rem; padding: 2.2rem; }
   .ads { display: grid; grid-template-rows: auto 1fr; }
   .web { width: 100%; }
   footer .wide { grid-template-columns: 22rem 1fr; gap: 3.5rem; align-items: center; padding-block: 3rem; }

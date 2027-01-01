@@ -9,7 +9,7 @@ official="${GITHUB_REPOSITORY_OWNER:-}"
 
 # Phones accept an update only when it has the same signature as the installed app. This is its public fingerprint.
 fingerprint=ec7b13d588ca1d4b36ccbd5fcbb0dbe9af999d26f81e049914acd2eb3fdbce4b
-version="2.9.${GITHUB_RUN_NUMBER:-0}"
+version="3.0.${GITHUB_RUN_NUMBER:-0}"
 phone=app/build/outputs/apk/release
 
 report() {
@@ -28,14 +28,14 @@ stop() {
   exit 1
 }
 
-# A change to the website alone needs no new APK: people would get an update in which nothing is new. Someone who starts
+# A change to the texts alone needs no new APK: people would get an update in which nothing is new. Someone who starts
 # this by hand with "Run workflow" always gets one.
 if [ "${GITHUB_EVENT_NAME:-}" = push ]; then
   last=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName 2>/dev/null)
   if [ -n "$last" ] && git fetch -q --depth 1 origin "refs/tags/$last:refs/tags/$last" 2>/dev/null \
-    && git diff --quiet "$last" HEAD -- . ':(exclude)public' ':(exclude)api' ':(exclude)vercel.json' ':(exclude).vercelignore' \
-      ':(exclude)README.md' ':(exclude)WHATS_NEW.md' ':(exclude).github'; then
-    echo "## Only the website changed. $last stays the newest version of the app" | tee -a "$summary"
+    && git diff --quiet "$last" HEAD -- . ':(exclude)*.md' ':(exclude)tools/build-apk.sh' ':(exclude).github' ':(exclude).gitignore' \
+      ':(exclude)public' ':(exclude)api' ':(exclude)vercel.json' ':(exclude).vercelignore'; then
+    echo "## Nothing in the app changed. $last stays the newest version of the app" | tee -a "$summary"
     exit 0
   fi
 fi
@@ -81,9 +81,11 @@ check_apk() {
   for name in libsherpa-onnx-jni.so libffmpeg.so; do
     if ! unzip -l "$apk" | grep -q "lib/arm64-v8a/$name"; then echo "CHECK: $name is missing from the APK" >> build.log; ok=1; fi
   done
-  for name in page.dat yt_adblock.dat login.dat; do
+  for name in page.dat yt_adblock.dat login.dat reader.dat; do
     if [ ! -s "$folder/assets/$name" ]; then echo "CHECK: the script $name is missing from the APK" >> build.log; ok=1; fi
   done
+  # Mozilla's script for the reading mode. It has to arrive in the APK exactly as it is in the repository.
+  if ! cmp -s "$folder/assets/readability.js" app/src/main/assets/readability.js; then echo "CHECK: readability.js is missing from the APK or was changed" >> build.log; ok=1; fi
   rm -rf "$folder"
   return $ok
 }

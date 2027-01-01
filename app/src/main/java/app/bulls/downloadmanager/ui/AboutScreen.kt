@@ -51,6 +51,7 @@ private val inside = listOf(
     Part("sherpa-onnx", "Apache-2.0", "https://github.com/k2-fsa/sherpa-onnx"),
     Part("ONNX Runtime", "MIT", "https://github.com/microsoft/onnxruntime"),
     Part("OkHttp", "Apache-2.0", "https://github.com/square/okhttp"),
+    Part("Readability by Mozilla", "Apache-2.0", "https://github.com/mozilla/readability"),
     Part("Coil", "Apache-2.0", "https://github.com/coil-kt/coil"),
     Part("AndroidX, Compose and Media3", "Apache-2.0", "https://github.com/androidx/androidx"),
     Part("Kotlin and its libraries", "Apache-2.0", "https://github.com/JetBrains/kotlin"),

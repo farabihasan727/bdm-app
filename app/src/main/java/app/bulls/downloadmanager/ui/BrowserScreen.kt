@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
@@ -135,29 +136,37 @@ fun BrowserScreen(
         RefreshBanner(tab)
         Box(Modifier.weight(1f).fillMaxWidth()) {
             val view = tab.webView
+            val reader = tab.reader
             if (view == null && tab.url.isEmpty()) {
                 StartPage(tab)
             } else {
-                AndroidView(
-                    factory = { FrameLayout(it) },
-                    update = { frame ->
-                        if (view != null && view.parent !== frame) {
-                            frame.removeAllViews()
-                            (view.parent as? ViewGroup)?.removeView(view)
-                            frame.addView(view)
-                        } else if (view == null) {
-                            frame.removeAllViews()
-                        }
-                    },
-                    onRelease = { it.removeAllViews() },
-                    modifier = Modifier.fillMaxSize(),
-                )
+                RefreshablePage(tab) {
+                    AndroidView(
+                        factory = { FrameLayout(it) },
+                        update = { frame ->
+                            if (view != null && view.parent !== frame) {
+                                frame.removeAllViews()
+                                (view.parent as? ViewGroup)?.removeView(view)
+                                frame.addView(view)
+                            } else if (view == null) {
+                                frame.removeAllViews()
+                            }
+                            // Below an open article, a screen reader must not read the page as well.
+                            frame.importantForAccessibility =
+                                if (reader != null) View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS else View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+                        },
+                        onRelease = { it.removeAllViews() },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             }
             tab.problem?.let { PageProblemScreen(tab, it) }
+            if (reader != null) key(reader) { ReaderScreen(tab, reader, settings.reader) }
             PageProgress(tab, Modifier.align(Alignment.TopCenter))
+            if (tab.isPreparingReader) LinearProgressIndicator(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(3.dp))
             // The password question lies below the download buttons, so neither covers the other.
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
-                if (tab.url.isNotEmpty() && tab.problem == null) {
+                if (tab.url.isNotEmpty() && tab.problem == null && reader == null) {
                     val videos = rememberBatch(tab).size
                     Column(
                         Modifier.align(Alignment.End).padding(16.dp),
@@ -168,7 +177,7 @@ fun BrowserScreen(
                         MediaButton(tab, Modifier) { panel = Panel.MEDIA }
                     }
                 }
-                if (!tab.incognito) LoginPrompts(tab)
+                if (!tab.incognito && reader == null) LoginPrompts(tab)
             }
         }
     }
@@ -348,6 +357,8 @@ private fun BrowserMenu(tab: BrowserTab, settings: AppSettings, onPanel: (Panel)
     } else {
         item("Translate to Bangla", R.drawable.ic_translate) { tabs.translatePage(tab) }
     }
+    if (tab.reader != null) item("Exit Reading Mode", R.drawable.ic_book) { tabs.readerMode.close(tab) }
+    else item("Reading Mode", R.drawable.ic_book) { tabs.readerMode.open(tab) }
     item("Desktop Site", R.drawable.ic_desktop, isChecked = tab.desktopMode) { tabs.setDesktopMode(tab, !tab.desktopMode) }
     if (hasPage) {
         if (settings.adBlock) {

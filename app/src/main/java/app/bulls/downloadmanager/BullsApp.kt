@@ -154,7 +154,7 @@ object Graph {
     val logins: LoginAssistant by lazy {
         LoginAssistant(passwords, settings.flow, CoroutineScope(SupervisorJob() + Dispatchers.Main), SystemClock::elapsedRealtime)
     }
-    val tabs: TabManager by lazy { TabManager(context, database.browser(), adBlocker, mediaFinder, scripts, TabThumbnailManager(context.cacheDir, scope), playbackDatabase.positions(), scope, secureDns::isReady, logins, device.tabsAwake, { device.network.value.online }) }
+    val tabs: TabManager by lazy { TabManager(context, database.browser(), adBlocker, mediaFinder, scripts, TabThumbnailManager(context.cacheDir, scope), playbackDatabase.positions(), scope, secureDns::isReady, logins, device.tabsAwake, { device.network.value.online }, { player.pause() }) }
 
     /** Asks yt-dlp which subtitles a video has. Empty when it has none or the site does not answer. */
     suspend fun subtitlesOf(task: DownloadTask): List<SubtitleTrack> = try {

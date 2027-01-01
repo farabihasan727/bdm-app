@@ -12,6 +12,7 @@
 | sherpa-onnx 1.12.20 | Apache-2.0 | https://github.com/k2-fsa/sherpa-onnx |
 | ONNX Runtime | MIT | https://github.com/microsoft/onnxruntime |
 | OkHttp 5.3.2 | Apache-2.0 | https://github.com/square/okhttp |
+| Readability.js, unchanged (copyright 2010 Arc90 Inc, 2010-2026 Mozilla and contributors) | Apache-2.0 | https://github.com/mozilla/readability |
 | Coil 3.3.0 | Apache-2.0 | https://github.com/coil-kt/coil |
 | AndroidX, Jetpack Compose, Media3 | Apache-2.0 | https://github.com/androidx |
 | Kotlin, coroutines, serialization | Apache-2.0 | https://github.com/JetBrains/kotlin |

@@ -30,6 +30,7 @@ import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.webkit.WebViewDatabase
+import android.widget.Toast
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -54,6 +55,9 @@ import app.bulls.downloadmanager.player.PlayOption
 import app.bulls.downloadmanager.player.PositionDao
 import app.bulls.downloadmanager.player.SavedPosition
 import app.bulls.downloadmanager.player.WebAudioService
+import app.bulls.downloadmanager.reader.ReadAloud
+import app.bulls.downloadmanager.reader.ReaderMode
+import app.bulls.downloadmanager.reader.ReaderScript
 import app.bulls.downloadmanager.util.FileNames
 import app.bulls.downloadmanager.util.formatDuration
 import app.bulls.downloadmanager.util.hostOf
@@ -97,6 +101,8 @@ class TabManager(
     /** Tabs that stay loaded, counting the one on screen. More on phones with more memory. */
     private val maxAwake: Int = 4,
     private val isOnline: () -> Boolean = { true },
+    /** Stops the app's own player. */
+    private val pausePlayer: () -> Unit = {},
 ) {
     val tabs = mutableStateListOf<BrowserTab>()
     var current by mutableStateOf<BrowserTab?>(null)
@@ -109,6 +115,21 @@ class TabManager(
     var blockedPopup by mutableStateOf<BlockedPopup?>(null)
     var closedTab by mutableStateOf<ClosedTab?>(null)
         private set
+
+    val readAloud = ReadAloud(appContext, beforeSpeaking = { silence() }, onQuiet = { if (!browserVisible) WebAudioService.stop(appContext) })
+    val readerMode = ReaderMode(
+        scope,
+        script = { ReaderScript.join(appContext.assets.open(ReaderScript.MOZILLA).use { it.readBytes().decodeToString() }, scripts.text(ReaderScript.FILE)) },
+        newView = ::newReaderView,
+        block = { request, page -> if (adBlocker.shouldBlock(request.url.toString(), TranslateProxy.realHost(page), request.requestHeaders["Accept"])) emptyResponse() else null },
+        openLink = { tab, address ->
+            // Not from inside the view's own callback, because the view goes away with it.
+            mainThread.post { if (tab === current) load(address) }
+        },
+        sayUnavailable = { Toast.makeText(appContext, "Reading mode isn't available for this page", Toast.LENGTH_SHORT).show() },
+        say = { message = it },
+        onClosed = { readAloud.forget(it) },
+    )
 
     /** A link that wants to open another app. The user decides. */
     var appLink by mutableStateOf<Uri?>(null)
@@ -123,6 +144,7 @@ class TabManager(
     private var nextId = 1L
     private var browserInFront = true
     private var browserVisible = true
+    private var keepsSound = true
 
     /** pauseTimers() stops JavaScript in every page of the app, not only in one. So this is remembered until it is undone. */
     private var timersPaused = false
@@ -177,7 +199,12 @@ class TabManager(
     private fun show(tab: BrowserTab) {
         exitFullscreen()
         val previous = current
-        if (previous != null && previous != tab) thumbnails.capture(previous)
+        if (previous != null && previous != tab) {
+            thumbnails.capture(previous)
+            previous.isRefreshing = false
+            // Its buttons are not on the screen any more.
+            readAloud.pause()
+        }
         current = tab
         // Also the one that is left: after closing the incognito tabs, the way leads back to it.
         previous?.lastUsed = SystemClock.elapsedRealtime()
@@ -273,6 +300,7 @@ class TabManager(
     /** Frees everything that belonged to tabs that are no longer in the list. */
     private fun discard(closed: List<BrowserTab>) {
         closed.forEach {
+            readerMode.close(it)
             finder.onClosed(it)
             destroyWebView(it)
             thumbnails.forget(it)
@@ -303,6 +331,8 @@ class TabManager(
 
     fun load(url: String) {
         val tab = current ?: return
+        readerMode.close(tab)
+        tab.isRefreshing = false
         tab.url = url
         tab.problem = null
         // Right after the start, the browser screen loads the page as soon as the DNS setting is in place.
@@ -311,6 +341,7 @@ class TabManager(
 
     fun goHome() {
         val tab = current ?: return
+        readerMode.close(tab)
         destroyWebView(tab)
         tab.url = ""
         tab.title = ""
@@ -324,12 +355,23 @@ class TabManager(
     }
 
     fun reload(tab: BrowserTab) {
+        readerMode.close(tab)
         tab.problem = null
         // After a crash there is no page. The browser screen makes a new one as soon as the problem is gone.
         tab.webView?.reload()
     }
 
+    /** The user pulled the page down. The circle never stays longer than [LONGEST_REFRESH], however slow the site is. */
+    fun refreshByPull(tab: BrowserTab) {
+        if (tab.webView == null) return
+        val number = ++tab.pullNumber
+        tab.isRefreshing = true
+        reload(tab)
+        mainThread.postDelayed({ if (tab.pullNumber == number) tab.isRefreshing = false }, LONGEST_REFRESH)
+    }
+
     fun stopLoading(tab: BrowserTab) {
+        tab.isRefreshing = false
         tab.webView?.stopLoading()
         tab.progress = 100
     }
@@ -341,6 +383,11 @@ class TabManager(
             return true
         }
         val tab = current ?: return false
+        if (tab.reader != null) {
+            readerMode.close(tab)
+            return true
+        }
+        tab.isRefreshing = false
         val view = tab.webView
         if (view != null && view.canGoBack()) {
             tab.problem = null
@@ -355,6 +402,7 @@ class TabManager(
     }
 
     fun setDesktopMode(tab: BrowserTab, enabled: Boolean) {
+        readerMode.close(tab)
         tab.desktopMode = enabled
         // The small version of a site has its own address, which would show it to a computer as well.
         val computerUrl = if (enabled) computerAddress(tab.url) else null
@@ -380,6 +428,7 @@ class TabManager(
             message = "This page cannot be translated"
             return
         }
+        readerMode.close(tab)
         tab.untranslatedUrl = tab.url
         webViewFor(tab).loadUrl(translated)
     }
@@ -387,6 +436,7 @@ class TabManager(
     fun showOriginal(tab: BrowserTab) {
         val original = TranslateProxy.original(tab.url).takeIf { it != tab.url } ?: tab.untranslatedUrl
         if (original.isEmpty()) return goHome()
+        readerMode.close(tab)
         webViewFor(tab).loadUrl(original)
     }
 
@@ -447,7 +497,7 @@ class TabManager(
 
     fun attach(activity: Context) {
         activityContext = activity
-        tabs.forEach { tab -> (tab.webView?.context as? MutableContextWrapper)?.setBaseContext(activity) }
+        tabs.forEach { tab -> listOfNotNull(tab.webView, tab.reader?.view).forEach { (it.context as? MutableContextWrapper)?.setBaseContext(activity) } }
     }
 
     fun detach(activity: Context) {
@@ -456,8 +506,10 @@ class TabManager(
         activityContext = null
         openFilePicker = null
         tabs.forEach { tab ->
-            tab.webView?.let { (it.parent as? ViewGroup)?.removeView(it) }
-            (tab.webView?.context as? MutableContextWrapper)?.setBaseContext(appContext)
+            listOfNotNull(tab.webView, tab.reader?.view).forEach {
+                (it.parent as? ViewGroup)?.removeView(it)
+                (it.context as? MutableContextWrapper)?.setBaseContext(appContext)
+            }
         }
     }
 
@@ -591,7 +643,16 @@ class TabManager(
         }
     }
 
-    fun pauseMedia() = tabs.filter { it.isPlaying }.forEach { tellPlayer(it, PageScript.PAUSE) }
+    fun pauseMedia() {
+        readAloud.pause()
+        tabs.filter { it.isPlaying }.forEach { tellPlayer(it, PageScript.PAUSE) }
+    }
+
+    /** Before an article is read aloud: videos on pages and in the app's own player stop. */
+    private fun silence() {
+        tabs.filter { it.isPlaying }.forEach { tellPlayer(it, PageScript.PAUSE) }
+        pausePlayer()
+    }
 
     /** The user leaves with "Exit". Nothing may play on, and incognito ends, as it does when Android closes the app. */
     fun beforeExit() {
@@ -605,7 +666,7 @@ class TabManager(
     }
 
     fun playingTitle(): String {
-        val tab = tabs.firstOrNull { it.isPlaying } ?: return ""
+        val tab = tabs.firstOrNull { it.isPlaying || (readAloud.isSpeaking && it.reader === readAloud.page) } ?: return ""
         return if (tab.incognito) "Private tab" else tab.title
     }
 
@@ -662,6 +723,7 @@ class TabManager(
 
     /** Called while the app is leaving the screen, before pages notice it. */
     fun beforeHidden(keepSound: Boolean) {
+        keepsSound = keepSound
         val tab = current ?: return
         tab.webView?.keepPlaying = keepSound && tab.isPlaying
     }
@@ -676,9 +738,9 @@ class TabManager(
         val playing = current?.takeIf { it.webView?.keepPlaying == true }
         tabs.forEach { if (it != playing) it.webView?.onPause() }
         // Only here, when the whole app leaves the screen in silence. Never when switching tabs: it would stop the open one too.
-        if (playing != null) {
-            WebAudioService.start(appContext)
-        } else {
+        if (!keepsSound) readAloud.pause()
+        if (playing != null || readAloud.isSpeaking) WebAudioService.start(appContext)
+        if (playing == null) {
             tabs.firstNotNullOfOrNull { it.webView }?.let {
                 it.pauseTimers()
                 timersPaused = true
@@ -784,6 +846,21 @@ class TabManager(
         return view
     }
 
+    /** A second, quiet WebView that only shows the text of an article. An incognito tab keeps to its own session. */
+    private fun newReaderView(tab: BrowserTab): WebView {
+        val view = WebView(MutableContextWrapper(activityContext ?: appContext))
+        if (tab.incognito) incognito?.attach(view)
+        resumeTimers(view)
+        view.layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        view.settings.userAgentString = userAgentOf(tab)
+        view.settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+        if (tab.incognito) {
+            view.settings.cacheMode = WebSettings.LOAD_NO_CACHE
+            view.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+        }
+        return view
+    }
+
     /** Lets every player on the page, including those in embedded frames, say what it is playing. */
     private fun watchPlayers(view: WebView, tab: BrowserTab) {
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return
@@ -875,6 +952,8 @@ class TabManager(
     }
 
     private fun destroyWebView(tab: BrowserTab) {
+        tab.isRefreshing = false
+        tab.reader?.let(readerMode::freeView)
         val view = tab.webView ?: return
         tab.webView = null
         tab.player = null
@@ -1044,6 +1123,7 @@ class TabManager(
         override fun onPageCommitVisible(view: WebView, url: String) = runLoginScript(view, tab, url)
 
         override fun onPageFinished(view: WebView, url: String) {
+            tab.isRefreshing = false
             runLoginScript(view, tab, url)
             if (!tab.incognito) logins?.onPageFinished(tab.id)
             if (!startsWithPage) {
@@ -1066,6 +1146,7 @@ class TabManager(
             (view.parent as? ViewGroup)?.removeView(view)
             view.destroy()
             if (tab.webView !== view) return true
+            tab.isRefreshing = false
             // Everything that belonged to the page is gone with it.
             if (tab === current) {
                 fullscreenCallback = null
@@ -1089,13 +1170,20 @@ class TabManager(
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
             if (!request.isForMainFrame || tab.webView !== view) return
+            tab.isRefreshing = false
             val problem = PageProblem.of(error.errorCode, error.description?.toString().orEmpty(), isOnline()) ?: return
             tab.problemUrl = request.url.toString()
             tab.problemAt = SystemClock.elapsedRealtime()
             tab.problem = problem
         }
 
+        /** Such a page still has something to show, but the circle has nothing more to wait for. */
+        override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+            if (request.isForMainFrame && tab.webView === view) tab.isRefreshing = false
+        }
+
         private fun changePage(view: WebView, url: String) {
+            readerMode.onAddress(tab, url)
             tab.isPlaying = false
             tab.player = null
             if (hostOf(url) != hostOf(tab.url)) tab.icon = null
@@ -1170,5 +1258,6 @@ class TabManager(
     private companion object {
         const val MIN_RESUME_SECONDS = 120.0
         const val TRANSLATE_TO = "bn"
+        const val LONGEST_REFRESH = 12_000L
     }
 }
