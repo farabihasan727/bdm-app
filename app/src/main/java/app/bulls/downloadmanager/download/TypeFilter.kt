@@ -21,7 +21,7 @@ enum class TypeFilter(val label: String, private val extensions: Set<String>, pr
     ),
     MUSIC("Music", setOf("mp3", "wav", "flac", "aac", "ogg", "m4a", "opus"), listOf("audio/")),
     VIDEOS("Videos", setOf("mp4", "mkv", "webm", "avi", "mov", "ts", "3gp", "m4v"), listOf("video/")),
-    SUBTITLES("Subtitles", setOf("srt", "vtt", "ass", "ssa", "sub"), listOf("application/x-subrip", "text/vtt", "text/x-ssa")),
+    SUBTITLES("Subtitles", setOf("srt", "vtt", "ass", "ssa", "sub", "lrc"), listOf("application/x-subrip", "text/vtt", "text/x-ssa")),
     PHOTOS("Photos", setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "svg"), listOf("image/"));
 
     fun shows(task: DownloadTask): Boolean = when {

@@ -2,6 +2,7 @@ package app.bulls.downloadmanager.ui
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,6 +47,7 @@ import app.bulls.downloadmanager.R
 import app.bulls.downloadmanager.data.AppSettings
 import app.bulls.downloadmanager.data.DownloadTask
 import app.bulls.downloadmanager.data.TaskStatus
+import app.bulls.downloadmanager.download.FileCategory
 import app.bulls.downloadmanager.download.TypeFilter
 import app.bulls.downloadmanager.download.formatSpeed
 import app.bulls.downloadmanager.download.progressText
@@ -56,6 +58,7 @@ import app.bulls.downloadmanager.subtitle.SubtitleProgress
 import app.bulls.downloadmanager.subtitle.SubtitleSource
 import app.bulls.downloadmanager.subtitle.playSubtitles
 import app.bulls.downloadmanager.util.formatBytes
+import app.bulls.downloadmanager.util.withoutCounts
 import kotlinx.coroutines.launch
 
 @Composable
@@ -156,6 +159,32 @@ private fun hide(task: DownloadTask) {
     Graph.vault.hide(task)
 }
 
+private val ROW_PICTURE = 44.dp
+
+/** What a row says about its file. The groups are those of the filter in the menu, and apps. */
+private enum class FileKind(val label: String, @DrawableRes val icon: Int) {
+    VIDEO("Video", R.drawable.ic_movie),
+    AUDIO("Audio", R.drawable.ic_music),
+    SUBTITLE("Subtitle", R.drawable.ic_subtitles),
+    DOCUMENT("Document", R.drawable.ic_document),
+    PHOTO("Photo", R.drawable.ic_photo),
+    ARCHIVE("Archive", R.drawable.ic_archive),
+    APP("App", R.drawable.ic_apps),
+    OTHER("File", R.drawable.ic_file);
+
+    companion object {
+        fun of(task: DownloadTask): FileKind = when (TypeFilter.of(task)) {
+            TypeFilter.VIDEOS -> VIDEO
+            TypeFilter.MUSIC -> AUDIO
+            TypeFilter.SUBTITLES -> SUBTITLE
+            TypeFilter.DOCUMENTS -> DOCUMENT
+            TypeFilter.PHOTOS -> PHOTO
+            TypeFilter.COMPRESSED -> ARCHIVE
+            TypeFilter.EVERYTHING, null -> if (FileCategory.of(task.fileName, task.mimeType) == FileCategory.APKS || task.mimeType == "application/vnd.android.package-archive") APP else OTHER
+        }
+    }
+}
+
 /** The speed of all running downloads together. */
 @Composable
 private fun SpeedPill(speed: Long) {
@@ -179,6 +208,7 @@ private fun TaskRow(task: DownloadTask, subtitleJob: SubtitleProgress?, askPermi
     var showsInfo by remember { mutableStateOf(false) }
     val uri = task.outputUri
     val isAudio = task.isSound
+    val kind = remember(task.fileName, task.mimeType, task.audioOnly) { FileKind.of(task) }
     val isVideo = task.mimeType?.startsWith("video") == true
 
     fun launch(intent: Intent) {
@@ -212,20 +242,24 @@ private fun TaskRow(task: DownloadTask, subtitleJob: SubtitleProgress?, askPermi
     Row(
         Modifier.fillMaxWidth()
             .clickable(enabled = uri != null) { if (uri != null) open(uri) }
-            .padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
+            .padding(start = 12.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         // A download on its way to the vault must not show its name or picture here.
         if (task.toVault) {
-            AppIcon(R.drawable.ic_lock, null, Modifier.padding(12.dp), 32.dp, MaterialTheme.colorScheme.primary)
+            FileThumbnail(null, R.drawable.ic_lock, size = ROW_PICTURE)
         } else {
-            val icon = if (isAudio) R.drawable.ic_music else if (isVideo) R.drawable.ic_movie else R.drawable.ic_file
-            // A finished video without a picture from its site shows a frame of itself.
-            FileThumbnail(task.thumbnail ?: uri.takeIf { isVideo }, icon, task.isPrivate)
+            // A finished video without a picture from its site shows a frame of itself, and a photo shows itself.
+            FileThumbnail(task.thumbnail ?: uri.takeIf { isVideo || kind == FileKind.PHOTO }, kind.icon, task.isPrivate, ROW_PICTURE)
         }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(if (task.toVault) "Private download" else if (task.status == TaskStatus.COMPLETED) task.fileName else task.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                if (task.toVault) "Private download" else withoutCounts(if (task.status == TaskStatus.COMPLETED) task.fileName else task.title),
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
             when (task.status) {
                 TaskStatus.RUNNING, TaskStatus.PAUSED -> if (task.totalBytes > 0) {
                     LinearProgressIndicator({ (task.downloadedBytes.toFloat() / task.totalBytes).coerceIn(0f, 1f) }, Modifier.fillMaxWidth())
@@ -235,11 +269,16 @@ private fun TaskRow(task: DownloadTask, subtitleJob: SubtitleProgress?, askPermi
                 TaskStatus.PROCESSING -> LinearProgressIndicator(Modifier.fillMaxWidth())
                 else -> Unit
             }
-            Text(
-                statusText(task),
-                style = MaterialTheme.typography.bodySmall,
-                color = if (task.status == TaskStatus.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+                // The picture of a video or a song does not tell what kind of file it is.
+                if (!task.toVault) AppIcon(kind.icon, kind.label, size = 16.dp, tint = MaterialTheme.colorScheme.primary)
+                Text(
+                    if (task.status == TaskStatus.COMPLETED && !task.toVault) "${kind.label} • ${statusText(task)}" else statusText(task),
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (task.status == TaskStatus.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             if (subtitleJob != null) {
                 Text(subtitleStatus(subtitleJob), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                 SubtitleBar(subtitleJob)
