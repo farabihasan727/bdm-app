@@ -2,9 +2,7 @@ package app.bulls.downloadmanager.ui
 
 import android.content.ClipboardManager
 import android.content.Context
-import android.net.Uri
 import android.webkit.CookieManager
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -17,7 +15,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -25,6 +25,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -54,11 +55,9 @@ import app.bulls.downloadmanager.util.findUrl
 import app.bulls.downloadmanager.util.formatBytes
 import app.bulls.downloadmanager.util.formatDuration
 import coil3.compose.AsyncImage
-import kotlinx.coroutines.flow.map
 
 @Composable
-fun LinkScreen(onBack: () -> Unit, onDownload: (DownloadRequest) -> Unit) {
-    BackHandler { onBack() }
+fun LinkScreen(onDownload: (DownloadRequest) -> Unit) {
     val links = Graph.links
     val state by links.state.collectAsState()
     val context = LocalContext.current
@@ -77,11 +76,8 @@ fun LinkScreen(onBack: () -> Unit, onDownload: (DownloadRequest) -> Unit) {
 
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
-            Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    AppIconButton(R.drawable.ic_back, "Back") { onBack() }
-                    Text("Download from a link", Modifier.padding(start = 4.dp), style = MaterialTheme.typography.titleLarge)
-                }
+            Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Link Downloader", style = MaterialTheme.typography.headlineSmall)
                 OutlinedTextField(
                     value = state.url,
                     onValueChange = links::setUrl,
@@ -104,10 +100,20 @@ fun LinkScreen(onBack: () -> Unit, onDownload: (DownloadRequest) -> Unit) {
                             if (copied.isBlank()) links.showError("Nothing is copied yet. Copy a link first.") else fetch(copied)
                         },
                         modifier = Modifier.weight(1f),
-                    ) { Text("Paste and fetch") }
+                    ) { Text("Paste & Fetch") }
                     FilledTonalButton(onClick = { fetch(state.url) }, enabled = state.url.isNotBlank() && !state.loading) { Text("Fetch") }
                 }
-                SwitchSetting("Use my sign-in", "Sends your cookies for that site from the browser. Needed for posts only you can see.", state.useSignIn, onChange = links::setUseSignIn)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Use my sign-in")
+                        Text(
+                            "Sends your cookies for that site from the Browser tab. Needed for posts only you can see.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(state.useSignIn, links::setUseSignIn)
+                }
                 if (state.loading) {
                     LinearProgressIndicator(Modifier.fillMaxWidth())
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -128,7 +134,8 @@ private fun MediaCard(info: MediaInfo, state: LinkState, onDownload: (DownloadRe
     var audio by remember(info) { mutableStateOf(info.videos.isEmpty()) }
     var container by remember(info) { mutableStateOf("mp4") }
     var quality by remember(info) { mutableIntStateOf(info.videos.map { it.quality }.let { all -> all.firstOrNull { it in 1..1080 } ?: all.firstOrNull() ?: 0 }) }
-    var sound by remember(info) { mutableStateOf(info.sounds.firstOrNull()) }
+    var audioFormat by remember(info) { mutableStateOf("mp3") }
+    var kbps by remember(info) { mutableIntStateOf(192) }
 
     var toVault by remember(info) { mutableStateOf(false) }
     val tasks = LinkTaskBuilder(info, state.cookies, state.userAgent, state.isPrivate)
@@ -143,7 +150,7 @@ private fun MediaCard(info: MediaInfo, state: LinkState, onDownload: (DownloadRe
             if (detail.isNotEmpty()) {
                 Text(detail.joinToString("  ·  "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (info.videos.isNotEmpty() && info.sounds.isNotEmpty()) {
+            if (info.videos.isNotEmpty() && info.hasAudio) {
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                     SegmentedButton(!audio, { audio = false }, SegmentedButtonDefaults.itemShape(0, 2)) { Text("Video") }
                     SegmentedButton(audio, { audio = true }, SegmentedButtonDefaults.itemShape(1, 2)) { Text("Audio only") }
@@ -164,12 +171,12 @@ private fun MediaCard(info: MediaInfo, state: LinkState, onDownload: (DownloadRe
                     Text("Download ${chosen?.label.orEmpty()} ${chosen?.container?.uppercase().orEmpty()}$size")
                 }
             } else {
-                Choices("Quality", info.sounds, sound, { "${it?.label}, ${it?.detail}" }) { sound = it }
+                Choices("Format", listOf("mp3", "m4a"), audioFormat, { it.uppercase() }) { audioFormat = it }
+                Choices("Bitrate", listOf(128, 192, 320), kbps, { "$it kbps" }) { kbps = it }
                 Button(
-                    onClick = { sound?.let { onDownload(DownloadRequest(tasks.sound(it).copy(toVault = toVault))) } },
-                    enabled = sound != null,
+                    onClick = { onDownload(DownloadRequest(tasks.audio(audioFormat, kbps).copy(toVault = toVault))) },
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text("Download ${sound?.label.orEmpty()}") }
+                ) { Text("Download ${audioFormat.uppercase()} $kbps kbps") }
             }
         }
     }

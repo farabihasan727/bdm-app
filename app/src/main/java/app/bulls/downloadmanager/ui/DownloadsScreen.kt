@@ -2,30 +2,31 @@ package app.bulls.downloadmanager.ui
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.InputChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -55,13 +56,10 @@ import app.bulls.downloadmanager.subtitle.SubtitleProgress
 import app.bulls.downloadmanager.subtitle.SubtitleSource
 import app.bulls.downloadmanager.subtitle.playSubtitles
 import app.bulls.downloadmanager.util.formatBytes
-import kotlin.coroutines.resume
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 @Composable
-fun DownloadsScreen(settings: AppSettings, filter: TypeFilter, onFilter: (TypeFilter) -> Unit, askPermission: () -> Unit, onBack: () -> Unit, onLink: () -> Unit, onDownload: (DownloadRequest) -> Unit) {
-    BackHandler { onBack() }
+fun DownloadsScreen(settings: AppSettings, filter: TypeFilter, onFilter: (TypeFilter) -> Unit, askPermission: () -> Unit, onDownload: (DownloadRequest) -> Unit) {
     val all by remember { Graph.downloads.all }.collectAsState(initial = emptyList())
     val pager = rememberPagerState { 2 }
     val scope = rememberCoroutineScope()
@@ -72,51 +70,41 @@ fun DownloadsScreen(settings: AppSettings, filter: TypeFilter, onFilter: (TypeFi
     val subtitleJobs by Graph.subtitleMaker.jobs.collectAsState()
 
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp).padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            AppIconButton(R.drawable.ic_back, "Back") { onBack() }
-            Text("Downloads", Modifier.weight(1f).padding(start = 4.dp), style = MaterialTheme.typography.titleLarge)
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Downloads", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
             // Of everything, also of what the filter hides.
             val running = all.filter { it.status == TaskStatus.RUNNING }
             if (running.isNotEmpty()) SpeedPill(running.sumOf { it.speed })
-            AppIconButton(R.drawable.ic_link, "Download from a link") { onLink() }
             AppIconButton(R.drawable.ic_lock, "Private Vault") { Graph.vaultLock.open() }
         }
-        LazyRow(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(TypeFilter.entries, key = { it.name }) { type ->
-                FilterChip(
-                    type == filter,
-                    { onFilter(type) },
-                    { Text(if (type == TypeFilter.EVERYTHING) "All" else type.label) },
-                    leadingIcon = { AppIcon(type.icon, null, size = 18.dp) },
-                    shape = MaterialTheme.pill,
-                )
-            }
+        if (filter != TypeFilter.EVERYTHING) {
+            InputChip(
+                selected = true,
+                onClick = { onFilter(TypeFilter.EVERYTHING) },
+                label = { Text("Filter: ${filter.label}") },
+                modifier = Modifier.padding(horizontal = 16.dp),
+                leadingIcon = { AppIcon(filter.icon, null, size = 18.dp) },
+                trailingIcon = { AppIcon(R.drawable.ic_close, "Show everything", size = 18.dp) },
+            )
         }
-        WordTabs(listOf("Active (${active.size})", "Completed (${completed.size})"), pager.currentPage) { scope.launch { pager.animateScrollToPage(it) } }
+        PrimaryTabRow(pager.currentPage) {
+            Tab(pager.currentPage == 0, { scope.launch { pager.animateScrollToPage(0) } }, text = { Text("Active (${active.size})") })
+            Tab(pager.currentPage == 1, { scope.launch { pager.animateScrollToPage(1) } }, text = { Text("Completed (${completed.size})") })
+        }
         // Swiping anywhere below the tabs changes the list. Each list keeps its own place.
         HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
             val shown = if (page == 0) active else completed
             if (shown.isNotEmpty()) {
                 LazyColumn(Modifier.fillMaxSize()) {
-                    val failed = shown.filter { it.status == TaskStatus.FAILED }
-                    if (failed.size > 1) item(key = "retry", contentType = "retry") {
-                        FilledTonalButton(onClick = {
-                            askPermission()
-                            failed.forEach { Graph.downloads.resume(it.id) }
-                        }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                            AppIcon(R.drawable.ic_refresh, null, size = 20.dp)
-                            Text("Retry all ${failed.size} failed downloads", Modifier.padding(start = 8.dp))
-                        }
-                    }
                     items(shown, key = { it.id }, contentType = { "task" }) { task ->
                         TaskRow(task, subtitleJobs.firstOrNull { it.job.source == SubtitleSource.Download(task.id) }, askPermission, { onDownload(DownloadRequest(it)) }, { listenTo(completed, task) }) { deleting = task }
                         HorizontalDivider()
                     }
                 }
             } else if (filter != TypeFilter.EVERYTHING) {
-                EmptyState(filter.icon, "Nothing here for ${filter.label}", "Tap All above to see every download.")
+                EmptyState(filter.icon, "Nothing here for ${filter.label}", "Tap × beside \"Filter: ${filter.label}\" to see all downloads.")
             } else if (page == 0) {
-                EmptyState(R.drawable.ic_download, "No active downloads", "Play a video in the browser and tap Download. Or tap the link button above and paste a link.")
+                EmptyState(R.drawable.ic_download, "No active downloads", "Paste a link in the Link tab, or tap the download button while browsing.")
             } else {
                 EmptyState(R.drawable.ic_file, "Nothing downloaded yet", "Finished files are saved in ${Graph.storage.folderLabel(settings)}.")
             }
@@ -129,20 +117,16 @@ fun DownloadsScreen(settings: AppSettings, filter: TypeFilter, onFilter: (TypeFi
             haptics.confirm()
             if (deleteFile) task.outputUri?.let(Graph.player::fileGone)
             Graph.downloads.remove(task.id, deleteFile)
-            if (finished && !deleteFile) Graph.undo.offer("Removed from the list") { Graph.downloads.restore(task) }
             deleting = null
         }
         AlertDialog(
             onDismissRequest = { deleting = null },
             title = { Text(if (finished) "Delete this file?" else "Cancel this download?") },
             text = { Text(if (finished) "${task.fileName} will be deleted from the phone." else "The part downloaded so far will be deleted.") },
-            // Three answers have no room in one line, so they stand below each other.
-            confirmButton = {
-                Column(horizontalAlignment = Alignment.End) {
-                    TextButton(onClick = { finish(finished) }) { Text(if (finished) "Delete file" else "Cancel download") }
-                    if (finished) TextButton(onClick = { finish(false) }) { Text("Remove from list only") }
-                    TextButton(onClick = { deleting = null }) { Text("Keep") }
-                }
+            confirmButton = { TextButton(onClick = { finish(finished) }) { Text(if (finished) "Delete file" else "Cancel download") } },
+            dismissButton = {
+                if (finished) TextButton(onClick = { finish(false) }) { Text("Remove from list only") }
+                TextButton(onClick = { deleting = null }) { Text("Keep") }
             },
         )
     }
@@ -175,7 +159,7 @@ private fun hide(task: DownloadTask) {
 /** The speed of all running downloads together. */
 @Composable
 private fun SpeedPill(speed: Long) {
-    Surface(shape = MaterialTheme.pill, color = MaterialTheme.colorScheme.primaryContainer) {
+    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
             AppIcon(R.drawable.ic_download, "Total speed", size = 16.dp, tint = MaterialTheme.colorScheme.onPrimaryContainer)
             Text(formatSpeed(speed), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
@@ -306,7 +290,7 @@ private fun TaskRow(task: DownloadTask, subtitleJob: SubtitleProgress?, askPermi
                         menu = false
                         renaming = true
                     }, leadingIcon = { AppIcon(R.drawable.ic_edit, null) })
-                    DropdownMenuItem({ Text("File info") }, {
+                    DropdownMenuItem({ Text("File Info") }, {
                         menu = false
                         showsInfo = true
                     }, leadingIcon = { AppIcon(R.drawable.ic_info, null) })
@@ -317,11 +301,11 @@ private fun TaskRow(task: DownloadTask, subtitleJob: SubtitleProgress?, askPermi
                         }, leadingIcon = { AppIcon(R.drawable.ic_play, null) })
                     }
                     if (isVideo) {
-                        DropdownMenuItem({ Text("Play as audio") }, {
+                        DropdownMenuItem({ Text("Play as Audio") }, {
                             menu = false
                             open(uri, asAudio = true)
                         }, leadingIcon = { AppIcon(R.drawable.ic_headphones, null) })
-                        DropdownMenuItem({ Text("Make subtitles (.srt)") }, {
+                        DropdownMenuItem({ Text("Generate Subtitles (.srt)") }, {
                             menu = false
                             makingSubtitles = true
                         }, leadingIcon = { AppIcon(R.drawable.ic_subtitles, null) })

@@ -12,7 +12,7 @@ import kotlinx.coroutines.withContext
 /** Gives the installed app itself to someone else, as the file BDM.apk. */
 object AppSharing {
     private const val FOLDER = "shared_app"
-    private const val NAME = "Bull-Browser.apk"
+    private const val NAME = "BDM.apk"
     private const val APK_TYPE = "application/vnd.android.package-archive"
     private const val SPARE = 50L * 1024 * 1024
 
@@ -24,7 +24,7 @@ object AppSharing {
             send.setType(APK_TYPE).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         } catch (e: Exception) {
             ErrorLog.add("Share the app", e)
-            send.setType("text/plain").putExtra(Intent.EXTRA_TEXT, "Bull Browser Beta is an ad-free browser and video downloader for Android: https://github.com/${BuildConfig.REPOSITORY}/releases/latest")
+            send.setType("text/plain").putExtra(Intent.EXTRA_TEXT, "BULL DOWNLOAD MANAGER is an ad-free browser and video downloader for Android: https://github.com/${BuildConfig.REPOSITORY}/releases/latest")
         }
         Intent.createChooser(send, "Share the app")
     }

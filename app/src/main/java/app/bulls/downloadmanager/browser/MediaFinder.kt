@@ -30,16 +30,12 @@ class MediaFinder(
     private val ytDlp: YtDlp,
     private val settings: SettingsStore,
     private val subtitles: SubtitleCache,
-    /** False while data or battery is being saved. Then nothing is read before the user asks. */
-    private val mayPrepare: () -> Boolean = { true },
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val probing = Semaphore(4)
-    private val found = FoundPages()
 
     /** Forgets the last page and, on sites like YouTube, starts reading the new one straight away. */
     fun onPageChanged(tab: BrowserTab, identity: PageIdentity) {
-        val isSame = tab.pageSearch !is PageSearch.Failed && tab.searchedName.isNotEmpty() && tab.searchedName == PageReading.nameOf(TranslateProxy.original(tab.url))
         tab.pageNumber++
         tab.media.clear()
         tab.subtitles.clear()
@@ -50,14 +46,10 @@ class MediaFinder(
         tab.hints.clear()
         tab.skipped.clear()
         tab.playingQuality = 0
-        // YouTube changes the address while the same video goes on. What was found then still counts.
-        if (isSame) return
         tab.searchJob?.cancel()
-        tab.searchedName = ""
+        tab.searchedUrl = ""
         tab.pageSearch = PageSearch.Idle
-        // Unpacking and starting the reader takes a moment the first time, so that is done before it is needed.
-        if (MediaDetector.isLinkSite(tab.url) && mayPrepare()) scope.launch { ytDlp.warmUp() }
-        prepare(tab, identity, PageReading.Cause.OPENED)
+        if (MediaDetector.isVideoPage(tab.url)) searchPage(tab, identity, automatic = true)
     }
 
     fun onClosed(tab: BrowserTab) {
@@ -90,7 +82,7 @@ class MediaFinder(
             "stream" -> addCandidate(tab, message.url, MediaKind.STREAM, referer, MediaHint(), identity)
             "playing" -> {
                 if (message.quality > 0) tab.playingQuality = message.quality
-                prepare(tab, identity, PageReading.Cause.PLAYING)
+                if (MediaDetector.isVideoPage(tab.url)) searchPage(tab, identity, automatic = true)
             }
         }
     }
@@ -195,51 +187,20 @@ class MediaFinder(
         tab.media.add(FoundMedia(page, page, "video.mp4", 0, tab.url, ProbeResult.Embed, message.title))
     }
 
-    /** Reads the page link without being asked, if that is the right moment for it. */
-    private fun prepare(tab: BrowserTab, identity: PageIdentity, cause: PageReading.Cause) {
-        val url = TranslateProxy.original(tab.url)
-        // A page that could not be read when it opened gets a second chance when its video plays.
-        val hasFailed = tab.pageSearch is PageSearch.Failed && !tab.searchedWhilePlaying
-        val isRead = tab.searchedName == PageReading.nameOf(url) && !hasFailed
-        // The player says "playing" again after every pause. That must not start the waiting anew.
-        if (isRead || (cause == PageReading.Cause.PLAYING && tab.waitsForPlayer)) return
-        val page = tab.pageNumber
-        if (cause == PageReading.Cause.PLAYING) tab.waitsForPlayer = true
-        scope.launch {
-            try {
-                when (PageReading.momentFor(cause, url, isRead, settings.flow.first().autoQualities, mayPrepare())) {
-                    PageReading.Moment.NEVER -> return@launch
-                    PageReading.Moment.NOW -> Unit
-                    PageReading.Moment.SOON -> delay(SOON)
-                    PageReading.Moment.IF_NOTHING_IS_FOUND -> {
-                        delay(PATIENCE)
-                        if (tab.media.isNotEmpty()) return@launch
-                    }
-                }
-                if (page != tab.pageNumber || tab.pageSearch == PageSearch.Loading || tab.pageSearch is PageSearch.Found) return@launch
-                tab.searchedWhilePlaying = cause == PageReading.Cause.PLAYING
-                searchPage(tab, identity)
-            } finally {
-                if (cause == PageReading.Cause.PLAYING) tab.waitsForPlayer = false
-            }
-        }
-    }
-
     /** Reads every quality from the page link with yt-dlp. */
-    fun searchPage(tab: BrowserTab, identity: PageIdentity) {
+    fun searchPage(tab: BrowserTab, identity: PageIdentity, automatic: Boolean) {
         val url = TranslateProxy.original(tab.url)
-        if (url.isEmpty()) return
-        val name = PageReading.nameOf(url)
-        tab.searchedName = name
+        if (url.isEmpty() || (automatic && tab.searchedUrl == url)) return
+        tab.searchedUrl = url
         tab.searchJob?.cancel()
-        found.get(name, tab.incognito)?.let {
-            tab.pageSearch = it
-            return
-        }
-        tab.pageSearch = PageSearch.Loading
         tab.searchJob = scope.launch {
+            if (automatic) {
+                if (!settings.flow.first().autoQualities) return@launch
+                delay(1200) // Skip pages that are only passed through.
+            }
+            tab.pageSearch = PageSearch.Loading
             tab.pageSearch = try {
-                PageSearch.Found(ytDlp.fetch(url, linkCookies(url, identity), identity.userAgent, "tab-${tab.id}")).also { found.put(name, tab.incognito, it) }
+                PageSearch.Found(ytDlp.fetch(url, linkCookies(url, identity), identity.userAgent, "tab-${tab.id}"))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -264,11 +225,5 @@ class MediaFinder(
 
     private companion object {
         const val MAX_SUBTITLES = 60
-
-        /** Skips pages that are only passed through. */
-        const val SOON = 300L
-
-        /** How long a player may take to show its file, before the page link is read instead. */
-        const val PATIENCE = 2_500L
     }
 }

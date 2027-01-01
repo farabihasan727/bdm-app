@@ -6,6 +6,7 @@ import app.bulls.downloadmanager.data.DownloadTask
 import app.bulls.downloadmanager.data.SettingsStore
 import app.bulls.downloadmanager.download.YtDlpProgress
 import app.bulls.downloadmanager.download.YtDlpProgressParser
+import app.bulls.downloadmanager.util.hostOf
 import com.yausername.aria2c.Aria2c
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
@@ -76,15 +77,6 @@ class YtDlp(private val context: Context, private val settings: SettingsStore, p
     /** Unpacks yt-dlp and FFmpeg. Only the first call does any work. */
     suspend fun prepare() = ensureReady()
 
-    /** The same, for a moment in which nobody waits for it. */
-    suspend fun warmUp() {
-        try {
-            ensureReady()
-        } catch (_: IOException) {
-            // Whoever really needs it will be told.
-        }
-    }
-
     /** [slot] names the caller, so two screens can read links at the same time without stopping each other. */
     suspend fun fetch(url: String, cookies: String?, userAgent: String?, slot: String): List<MediaInfo> {
         ensureReady()
@@ -112,20 +104,29 @@ class YtDlp(private val context: Context, private val settings: SettingsStore, p
         }
     }
 
+    /**
+     * YouTube switches parts of its service off for some players without warning. yt-dlp's own choice comes first,
+     * then the others are tried.
+     */
     private suspend fun <T> withClients(url: String, attempt: suspend (client: String?) -> T): T {
+        val clients = if (isYouTube(url)) listOf(null, "web_embedded,default", "tv") else listOf(null)
         var first: IOException? = null
-        for (client in YouTubePlayers.orderFor(url)) {
+        for (client in clients) {
             try {
                 return attempt(client)
             } catch (e: IOException) {
                 currentCoroutineContext().ensureActive()
-                // What yt-dlp's own choice says is closest to the truth.
-                if (first == null || client == null) first = e
-                val raw = generateSequence<Throwable>(e) { it.cause }.mapNotNull { it.message }.joinToString(" ")
-                if (!YouTubePlayers.mayTryNext(client, raw)) throw first
+                if (first == null) first = e
+                val raw = generateSequence<Throwable>(e) { it.cause }.mapNotNull { it.message }.joinToString(" ").lowercase()
+                if (CLIENT_ERRORS.none { it in raw }) throw e
             }
         }
         throw first ?: IOException("Something went wrong.")
+    }
+
+    private fun isYouTube(url: String): Boolean {
+        val host = hostOf(url)
+        return host == "youtu.be" || host == "youtube.com" || host.endsWith(".youtube.com")
     }
 
     /** Downloads into [folder] and returns the finished file. Running it again continues the partial files. */
@@ -237,7 +238,7 @@ class YtDlp(private val context: Context, private val settings: SettingsStore, p
 
     /** Makes yt-dlp look like the browser tab. YouTube is left out, because it works better without either. */
     private fun addIdentity(request: YoutubeDLRequest, folder: File, url: String, cookies: String?, userAgent: String?): File? {
-        if (YouTubePlayers.isYouTube(url) && cookies.isNullOrBlank()) return null
+        if (isYouTube(url) && cookies.isNullOrBlank()) return null
         if (userAgent != null) request.addOption("--user-agent", userAgent)
         if (cookies.isNullOrBlank()) return null
         val file = File(folder, "cookies.txt")
@@ -248,8 +249,6 @@ class YtDlp(private val context: Context, private val settings: SettingsStore, p
 
     private suspend fun run(request: YoutubeDLRequest, processId: String, onLine: (String) -> Unit): String = coroutineScope {
         proxy()?.let { request.addOption("--proxy", it) }
-        // It keeps what it learned about a site's player, so the next video of that site is read much faster.
-        request.addOption("--cache-dir", File(context.cacheDir, "yt-dlp").absolutePath)
         val killer = launch(start = CoroutineStart.UNDISPATCHED) {
             try {
                 awaitCancellation()
@@ -270,6 +269,9 @@ class YtDlp(private val context: Context, private val settings: SettingsStore, p
     }
 
     private companion object {
+        val CLIENT_ERRORS = listOf(
+            "403", "requested format is not available", "only images", "needs to be reloaded", "no longer supported", "no video formats",
+        )
         val PROCESSING_STEPS = listOf("[Merger]", "[ExtractAudio]", "[VideoRemuxer]", "[FixupM3u8]")
     }
 }

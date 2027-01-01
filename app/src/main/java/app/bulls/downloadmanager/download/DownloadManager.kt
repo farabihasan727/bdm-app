@@ -26,7 +26,11 @@ import app.bulls.downloadmanager.util.hostOf
 import app.bulls.downloadmanager.vault.VaultRepository
 import java.io.File
 import java.io.IOException
+import java.net.SocketException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.util.concurrent.ConcurrentHashMap
+import javax.net.ssl.SSLException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -72,7 +76,7 @@ class DownloadManager(
     private val scope: CoroutineScope,
 ) {
     private val jobs = ConcurrentHashMap<Long, Job>()
-    private val automaticRetries = AutomaticRetries()
+    private val automaticRetries = ConcurrentHashMap<Long, Int>()
 
     /** Changes when a job ends, so the service looks for the next task. */
     val jobEnded = MutableStateFlow(0)
@@ -99,7 +103,7 @@ class DownloadManager(
 
     fun resume(id: Long) {
         scope.launch {
-            automaticRetries.forget(id)
+            automaticRetries.remove(id)
             tasks.setStatus(id, TaskStatus.QUEUED, null)
             startService()
         }
@@ -156,11 +160,6 @@ class DownloadManager(
     }
 
     /** Cancels a running task, or removes a finished one from the list. */
-    /** Puts a finished download back into the list. Its file was never touched. */
-    suspend fun restore(task: DownloadTask) {
-        if (tasks.get(task.id) == null) tasks.insert(task)
-    }
-
     fun remove(id: Long, deleteFile: Boolean) {
         scope.launch {
             val task = tasks.get(id)
@@ -303,7 +302,7 @@ class DownloadManager(
             }
             segments.replace(id, emptyList())
             deleteParts(id)
-            automaticRetries.forget(id)
+            automaticRetries.remove(id)
             DownloadNotifications.showFinished(context, id, listOfNotNull(
                 if (task.toVault) "Saved in the Private Vault" else shownName,
                 note,
@@ -314,8 +313,7 @@ class DownloadManager(
         } catch (e: Exception) {
             val hidden = task.isPrivate || task.toVault
             ErrorLog.add("${task.engine} ${if (hidden) hostOf(task.url) else task.url}", e, hidden)
-            val isConnection = isConnectionProblem(e)
-            if (isConnection && (!device.network.value.online || automaticRetries.mayRetry(id, tasks.get(id)?.downloadedBytes ?: 0))) {
+            if (isConnectionProblem(e) && (!device.network.value.online || automaticRetries.merge(id, 1, Int::plus)!! <= 5)) {
                 // The connection dropped. The task stays in the queue and continues where it stopped.
                 tasks.setStatus(id, TaskStatus.RUNNING, "Waiting for the connection")
                 delay(if (device.network.value.online) 8_000 else 1_000)
@@ -325,7 +323,6 @@ class DownloadManager(
             val message = when {
                 e is HttpStatusException && e.code in EXPIRED_CODES -> "The link has expired (error ${e.code}). Tap Refresh link."
                 e is HttpStatusException -> e.message.orEmpty()
-                isConnection -> "The connection kept breaking and the download could not get any further. Check the internet, then tap Retry."
                 else -> friendlyError(e.message)
             }
             tasks.setStatus(id, TaskStatus.FAILED, message)
@@ -363,6 +360,14 @@ class DownloadManager(
     } catch (e: IOException) {
         ErrorLog.add("Saving subtitles", e, isPrivate = true)
         null
+    }
+
+    private fun isConnectionProblem(error: Throwable): Boolean {
+        if (error is HttpStatusException || error !is IOException) return false
+        return generateSequence<Throwable>(error) { it.cause }.any {
+            it is SocketException || it is SocketTimeoutException || it is UnknownHostException || it is SSLException ||
+                it.message.orEmpty().startsWith("No internet connection") || it.message.orEmpty().startsWith("The connection closed early")
+        }
     }
 
     private suspend fun runHttp(task: DownloadTask): File {

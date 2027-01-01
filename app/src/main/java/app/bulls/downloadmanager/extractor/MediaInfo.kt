@@ -1,6 +1,5 @@
 package app.bulls.downloadmanager.extractor
 
-import kotlin.math.roundToInt
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -22,20 +21,6 @@ data class VideoOption(
     val label: String get() = if (quality > 0) "${quality}p" else "Best quality"
 }
 
-/** Only the sound of a video. */
-data class SoundOption(
-    val container: String,
-    /** 0 means the site did not say. */
-    val kbps: Int,
-    val formatSpec: String,
-    val bytes: Long,
-    /** True when the file stays exactly as the site has it. Changing sound into another format always loses a little. */
-    val isOriginal: Boolean,
-) {
-    val label: String get() = if (container == "opus") "Opus" else container.uppercase()
-    val detail: String get() = listOfNotNull(if (kbps > 0) "$kbps kbps" else null, if (isOriginal) "original" else null).joinToString()
-}
-
 data class MediaInfo(
     val pageUrl: String,
     val title: String,
@@ -45,8 +30,6 @@ data class MediaInfo(
     val site: String,
     val videos: List<VideoOption>,
     val hasAudio: Boolean,
-    /** The best ones first. */
-    val sounds: List<SoundOption>,
     /** Position inside a post with several videos. 0 for a single video. */
     val playlistItem: Int,
     /** Headers the site expects when the video is played. */
@@ -63,8 +46,6 @@ object MediaInfoParser {
         val hasVideo: Boolean,
         val hasAudio: Boolean,
         val videoCodec: String,
-        val audioCodec: String,
-        val audioBitrate: Double,
         val bitrate: Double,
         val bytes: Long,
         val url: String?,
@@ -101,7 +82,6 @@ object MediaInfoParser {
             site = json.text("extractor_key") ?: "",
             videos = videoOptions(formats),
             hasAudio = formats.any { it.hasAudio },
-            sounds = soundOptions(formats),
             playlistItem = item,
             playHeaders = (rawFormats.lastOrNull { it["http_headers"] is JsonObject }?.get("http_headers") ?: json["http_headers"]).let { it as? JsonObject }
                 ?.mapNotNull { (name, value) -> (value as? JsonPrimitive)?.contentOrNull?.let { name to it } }?.toMap()
@@ -147,22 +127,8 @@ object MediaInfoParser {
         // Some sites leave the codecs out. Then a file with a height, or a plain mp4, is a normal video.
         val hasVideo = if (videoCodec != null) videoCodec != "none" else height > 0 || json.text("ext") in setOf("mp4", "webm", "mkv")
         val hasAudio = if (audioCodec != null) audioCodec != "none" else videoCodec == null || videoCodec == "none"
-        return Format(json.text("format_id").orEmpty(), json.text("ext").orEmpty(), quality, hasVideo, hasAudio, videoCodec.orEmpty(), audioCodec.orEmpty(), json.number("abr") ?: bitrate, bitrate, bytes,
+        return Format(json.text("format_id").orEmpty(), json.text("ext").orEmpty(), quality, hasVideo, hasAudio, videoCodec.orEmpty(), bitrate, bytes,
             json.text("url"), protocol.startsWith("m3u8"), protocol.startsWith("m3u8") || protocol == "https" || protocol == "http")
-    }
-
-    private fun soundOptions(formats: List<Format>): List<SoundOption> {
-        if (formats.none { it.hasAudio }) return emptyList()
-        val originals = formats.filter { it.hasAudio && !it.hasVideo && it.id.isNotEmpty() }.mapNotNull { format ->
-            val container = when {
-                format.audioCodec.startsWith("mp4a") || format.ext == "m4a" -> "m4a"
-                format.audioCodec.startsWith("opus") || format.ext == "opus" -> "opus"
-                format.audioCodec.startsWith("mp3") || format.ext == "mp3" -> "mp3"
-                else -> return@mapNotNull null
-            }
-            SoundOption(container, format.audioBitrate.roundToInt(), "${format.id}/ba/b", format.bytes, isOriginal = true)
-        }.groupBy { it.container }.map { (_, same) -> same.maxBy { it.kbps } }.sortedByDescending { it.kbps }
-        return originals + listOf(320, 192, 128).map { SoundOption("mp3", it, "ba/b", -1, isOriginal = false) }
     }
 
     private fun videoOptions(formats: List<Format>): List<VideoOption> {

@@ -2,13 +2,17 @@ package app.bulls.downloadmanager
 
 import android.Manifest
 import android.app.PictureInPictureParams
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.util.Rational
 import android.view.KeyEvent
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -19,12 +23,9 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import app.bulls.downloadmanager.ui.BullsRoot
 import app.bulls.downloadmanager.ui.Section
-import app.bulls.downloadmanager.ui.StartColors
 import app.bulls.downloadmanager.ui.VideoState
-import app.bulls.downloadmanager.util.FilePicker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -36,17 +37,30 @@ class MainActivity : ComponentActivity() {
     private var keepSound = true
     private var wantsSmooth = true
     private var settingsJob: Job? = null
+    private var pickedFiles: ValueCallback<Array<Uri>>? = null
 
-    private val picker = FilePicker(this)
+    private val filePicker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        pickedFiles?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data))
+        pickedFiles = null
+    }
     private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        StartColors.apply(this)
         val tabs = Graph.tabs
         tabs.attach(this)
-        tabs.openFilePicker = picker::open
+        tabs.openFilePicker = { intent, callback ->
+            pickedFiles?.onReceiveValue(null)
+            pickedFiles = callback
+            try {
+                filePicker.launch(intent)
+                true
+            } catch (_: ActivityNotFoundException) {
+                pickedFiles = null
+                false
+            }
+        }
         if (savedInstanceState == null) handle(intent)
         Graph.scope.launch { tabs.restore() }
         followSettings()
@@ -77,7 +91,7 @@ class MainActivity : ComponentActivity() {
         // Whoever picks up the phone next must not find the vault open.
         Graph.vaultLock.lock()
         Graph.passwordLock.lock()
-        // Private sound may go on, as "Private audio". A private picture may not.
+        // Private sound may go on, as "Private Audio". A private picture may not.
         if (Graph.player.item?.isSecret == true && !Graph.player.isListening) Graph.player.close()
         if (keepSound) Graph.player.setPictureEnabled(false) else Graph.player.pause()
         super.onStop()
@@ -112,7 +126,7 @@ class MainActivity : ComponentActivity() {
         val screen = (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) display else windowManager.defaultDisplay) ?: return
         val now = screen.mode
         val fastest = screen.supportedModes.filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight }.maxByOrNull { it.refreshRate }
-        val wanted = if (wantsSmooth && !video.isOpen && !Graph.saving.now.isLight && !Graph.device.savesPower && fastest != null) fastest.modeId else 0
+        val wanted = if (wantsSmooth && !video.isOpen && !Graph.device.savesPower && fastest != null) fastest.modeId else 0
         val look = window.attributes
         if (look.preferredDisplayModeId != wanted) {
             look.preferredDisplayModeId = wanted
@@ -188,7 +202,7 @@ class MainActivity : ComponentActivity() {
             }
             Intent.ACTION_VIEW -> intent.dataString?.takeIf { it.startsWith("http") }?.let {
                 section = Section.BROWSER
-                Graph.tabs.newTab(it, intent.getBooleanExtra(EXTRA_PRIVATE, false))
+                Graph.tabs.newTab(it)
             }
         }
     }
@@ -204,9 +218,6 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
-        /** Comes from a web app, for a link that shall leave no traces. */
-        const val EXTRA_PRIVATE = "private"
-
         const val ACTION_SHOW_DOWNLOADS = "app.bulls.SHOW_DOWNLOADS"
         const val ACTION_SHOW_PLAYER = "app.bulls.SHOW_PLAYER"
         const val ACTION_SHOW_UPDATE = "app.bulls.SHOW_UPDATE"

@@ -1,9 +1,5 @@
 package app.bulls.downloadmanager.browser
 
-import android.webkit.ConsoleMessage
-import app.bulls.downloadmanager.extension.PageProgram
-import app.bulls.downloadmanager.extension.StoreLink
-import app.bulls.downloadmanager.extension.UserScriptStore
 import android.content.ActivityNotFoundException
 import android.content.ComponentCallbacks2
 import android.content.Context
@@ -43,18 +39,17 @@ import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import app.bulls.downloadmanager.data.BrowserDao
+import app.bulls.downloadmanager.passwords.LoginAssistant
+import app.bulls.downloadmanager.passwords.LoginScript
 import app.bulls.downloadmanager.data.DownloadTask
 import app.bulls.downloadmanager.data.EngineKind
 import app.bulls.downloadmanager.data.HistoryEntry
 import app.bulls.downloadmanager.data.SavedTab
-import app.bulls.downloadmanager.data.SiteRules
 import app.bulls.downloadmanager.extractor.LinkTaskBuilder
 import app.bulls.downloadmanager.extractor.MediaInfo
 import app.bulls.downloadmanager.extractor.SubtitleMatcher
 import app.bulls.downloadmanager.extractor.SubtitleTrack
 import app.bulls.downloadmanager.extractor.formatUpTo
-import app.bulls.downloadmanager.passwords.LoginAssistant
-import app.bulls.downloadmanager.passwords.LoginScript
 import app.bulls.downloadmanager.player.PlayItem
 import app.bulls.downloadmanager.player.PlayOption
 import app.bulls.downloadmanager.player.PositionDao
@@ -72,7 +67,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -92,15 +86,11 @@ fun tabsToKeep(level: Int, usual: Int): Int = when {
 private const val RUNNING_LOW = 10
 private const val RUNNING_CRITICAL = 15
 
-private const val MOST_CLOSED = 8
-
 /** Owns the browser tabs and their WebViews. All functions run on the main thread. */
 class TabManager(
     private val appContext: Context,
     private val dao: BrowserDao,
     private val adBlocker: AdBlocker,
-    private val sites: SiteControls,
-    private val savedSites: suspend () -> SiteRules,
     private val finder: MediaFinder,
     private val scripts: ProtectedAssetLoader,
     val thumbnails: TabThumbnailManager,
@@ -108,15 +98,8 @@ class TabManager(
     private val scope: CoroutineScope,
     private val isNetworkReady: () -> Boolean = { true },
     private val logins: LoginAssistant? = null,
-    private val saving: SavingMode? = null,
-    private val extensions: UserScriptStore? = null,
-    private val timers: PageTimers = PageTimers(),
-    /** Every tab of the whole app has its own number, also in the windows of web apps. */
-    private var nextId: Long = 1L,
-    /** Set for the window of a web app, which has no tabs of its own. Gets the address and whether it is private. */
-    private val openElsewhere: ((String, Boolean) -> Unit)? = null,
     /** Tabs that stay loaded, counting the one on screen. More on phones with more memory. */
-    private val mostAwake: Int = 4,
+    private val maxAwake: Int = 4,
     private val isOnline: () -> Boolean = { true },
     /** Stops the app's own player. */
     private val pausePlayer: () -> Unit = {},
@@ -130,17 +113,10 @@ class TabManager(
     var longPress by mutableStateOf<LongPress?>(null)
     var message by mutableStateOf<String?>(null)
     var blockedPopup by mutableStateOf<BlockedPopup?>(null)
-    /** What was just closed, as long as the question "Undo" is on the screen. */
-    var closedTab by mutableStateOf<ClosedTabs?>(null)
+    var closedTab by mutableStateOf<ClosedTab?>(null)
         private set
 
-    /** What can still be opened again after that. The last one is the newest. */
-    private val closedBefore = ArrayDeque<ClosedTabs>()
-
-    /** In light mode only the open page stays in memory. */
-    private val maxAwake: Int get() = if (saving?.now?.isLight == true) 1 else mostAwake
-
-    val readAloud = ReadAloud(appContext, beforeSpeaking = { silence() }, onQuiet = { if (!browserVisible) WebAudioService.stop(appContext, this) })
+    val readAloud = ReadAloud(appContext, beforeSpeaking = { silence() }, onQuiet = { if (!browserVisible) WebAudioService.stop(appContext) })
     val readerMode = ReaderMode(
         scope,
         script = { ReaderScript.join(appContext.assets.open(ReaderScript.MOZILLA).use { it.readBytes().decodeToString() }, scripts.text(ReaderScript.FILE)) },
@@ -155,12 +131,6 @@ class TabManager(
         onClosed = { readAloud.forget(it) },
     )
 
-    /** The user asked for a new tab and already has one: the cursor goes into the address. */
-    var wantsTyping by mutableStateOf(false)
-
-    /** The address of a user script that a page leads to. The user decides. */
-    var scriptOffer by mutableStateOf<String?>(null)
-
     /** A link that wants to open another app. The user decides. */
     var appLink by mutableStateOf<Uri?>(null)
 
@@ -171,28 +141,18 @@ class TabManager(
     private var fullscreenCallback: WebChromeClient.CustomViewCallback? = null
     private var incognito: IncognitoSession? = null
     private var activityContext: Context? = null
+    private var nextId = 1L
     private var browserInFront = true
     private var browserVisible = true
     private var keepsSound = true
 
+    /** pauseTimers() stops JavaScript in every page of the app, not only in one. So this is remembered until it is undone. */
+    private var timersPaused = false
     private var restoreStarted = false
     private var restored = false
     private var saveJob: Job? = null
     private val mobileAgent: String by lazy {
         WebSettings.getDefaultUserAgent(appContext).replace("; wv", "").replace(Regex("Version/\\S+ "), "")
-    }
-
-    @Volatile
-    private var developer = DeveloperOptions()
-    private val agent: String get() = developer.agent.ifEmpty { mobileAgent }
-
-    /** Open pages use another identity from the next time they load. */
-    fun setDeveloper(options: DeveloperOptions) {
-        val old = developer
-        if (options == old) return
-        developer = options
-        if (options.remote != old.remote) WebView.setWebContentsDebuggingEnabled(options.remote)
-        if (options.agent != old.agent) tabs.forEach { tab -> tab.webView?.let { applyAgent(it, tab) } }
     }
 
     // region Tabs
@@ -205,10 +165,9 @@ class TabManager(
             // A link opened from another app may already have created a tab.
             val opened = current
             val old = saved.map { BrowserTab(nextId++, false, it.url, it.title) }
-            val last = old.getOrNull(saved.indexOfFirst { it.selected }) ?: old.lastOrNull()
-            tabs.addAll(0, TabGroups.withOneEmpty(old, last) { it.isEmpty })
+            tabs.addAll(0, old)
             if (opened == null) {
-                current = last
+                current = old.getOrNull(saved.indexOfFirst { it.selected }) ?: old.lastOrNull()
                 if (current == null) newTab()
             }
             restored = true
@@ -216,29 +175,7 @@ class TabManager(
         }
     }
 
-    /** The one page of a web app. */
-    fun openFirst(url: String) {
-        val tab = BrowserTab(nextId++, false, "")
-        tabs.add(tab)
-        show(tab)
-        load(url)
-    }
-
-    /** The window of a web app is gone. */
-    fun closeWindow() {
-        exitFullscreen()
-        timers.rest(this)
-        val all = tabs.toList()
-        current = null
-        tabs.clear()
-        discard(all)
-    }
-
     fun newTab(url: String = "", private: Boolean = false): BrowserTab? {
-        if (openElsewhere != null) {
-            if (url.isNotEmpty()) openElsewhere.invoke(url, private)
-            return null
-        }
         if (private && incognito == null) {
             incognito = IncognitoSession.start()
             if (incognito == null) {
@@ -246,11 +183,7 @@ class TabManager(
                 return null
             }
         }
-        // An empty tab that is already there is as good as a new one.
-        val empty = tabs.firstOrNull { it.incognito == private && it.isEmpty }
-        if (empty != null && empty == current && url.isEmpty()) wantsTyping = true
-        val tab = empty ?: BrowserTab(nextId++, private, "")
-        tabs.remove(tab)
+        val tab = BrowserTab(nextId++, private, "")
         tabs.add(tab)
         show(tab)
         if (url.isNotEmpty()) load(url)
@@ -321,63 +254,41 @@ class TabManager(
                 ?: tabs.lastOrNull { !it.incognito }
             if (next != null) show(next) else replacement = newTab()
         }
-        if (keep) remember(ClosedTabs(listOf(ClosedTabs.Item(tab, index, picture)), tab.takeIf { wasCurrent }, replacement))
+        if (keep) closedTab = ClosedTab(tab, index, wasCurrent, picture, replacement)
         saveTabs()
     }
 
     fun undoClose() {
-        val closed = closedBefore.removeLastOrNull()
+        val closed = closedTab ?: return
         closedTab = null
-        if (closed == null) {
-            message = "No closed tab to bring back"
-            return
-        }
-        // In the old order, so each one finds its old place.
-        closed.items.forEach { item ->
-            tabs.add(item.index.coerceAtMost(tabs.size), item.tab)
-            item.picture?.let { thumbnails.remember(item.tab, it) }
-        }
-        (closed.shown ?: closed.items.singleOrNull()?.tab)?.let(::show)
+        tabs.add(closed.index.coerceAtMost(tabs.size), closed.tab)
+        closed.picture?.let { thumbnails.remember(closed.tab, it) }
+        if (closed.wasCurrent) show(closed.tab)
         // The empty tab that took the place of the last one is not needed now.
         closed.replacement?.let { if (it != current && it.url.isEmpty() && it.webView == null) tabs.remove(it) }
         saveTabs()
     }
 
     /** The time to undo is over. [closed] makes sure that a tab closed in the meantime is not forgotten too early. */
-    fun forgetClosed(closed: ClosedTabs) {
-        // The picture is also on the phone's storage. In memory it is only for a quick change of mind.
-        closed.items.forEach { it.picture = null }
+    fun forgetClosed(closed: ClosedTab) {
         if (closedTab !== closed) return
         closedTab = null
         saveTabs()
     }
 
     /** Closes the normal tabs or the incognito tabs. The other kind stays open. */
-    fun closeAll(private: Boolean) = closeTogether(tabs.filter { it.incognito == private })
-
-    /** Closes all of [closing], such as the tabs of one website. */
-    fun closeTogether(closing: List<BrowserTab>) {
+    fun closeAll(private: Boolean) {
         exitFullscreen()
-        val kept = closing.filter { !it.incognito && it.url.isNotEmpty() }.onEach(::rememberState)
-        val items = tabs.withIndex().filter { it.value in kept }.map { ClosedTabs.Item(it.value, it.index, thumbnails.inMemory(it.value)) }
-        val shown = current.takeIf { it in kept }
         closedTab = null
-        val isPrivate = closing.any { it.incognito }
+        val closing = tabs.filter { it.incognito == private }
         tabs.removeAll(closing)
         discard(closing)
         if (current !in tabs) {
             // After a restart none may have been used yet. Then it is the newest one.
-            val next = tabs.filter { it.incognito == isPrivate }.ifEmpty { tabs.filter { !it.incognito } }.asReversed().maxByOrNull { it.lastUsed }
+            val next = tabs.filter { !it.incognito }.asReversed().maxByOrNull { it.lastUsed }
             if (next != null) show(next) else newTab()
         }
-        if (items.isNotEmpty()) remember(ClosedTabs(items, shown, current.takeIf { it?.url?.isEmpty() == true }))
         saveTabs()
-    }
-
-    private fun remember(closed: ClosedTabs) {
-        closedBefore += closed
-        if (closedBefore.size > MOST_CLOSED) closedBefore.removeFirst()
-        closedTab = closed
     }
 
     /** Closes all incognito tabs, deletes their cookies and pages, and shows the normal tab that was used last. */
@@ -398,7 +309,6 @@ class TabManager(
         if (closed.any { it.incognito } && tabs.none { it.incognito }) {
             incognito?.wipe()
             incognito = null
-            sites.forgetIncognito()
         }
     }
 
@@ -407,11 +317,11 @@ class TabManager(
         saveJob?.cancel()
         // Incognito tabs are never written to storage.
         val rows = tabs.filter { !it.incognito }.mapIndexed { i, tab -> SavedTab(i, tab.url, tab.title, tab == current) }
-        val pictures = rows.map { it.url } + closedBefore.flatMap { one -> one.items.map { it.tab.url } }
+        val pictures = rows.map { it.url } + listOfNotNull(closedTab?.tab?.url)
         saveJob = scope.launch {
             delay(500)
             dao.replaceTabs(rows)
-            thumbnails.deleteAllExcept(pictures, dao.knownUrls())
+            thumbnails.deleteAllExcept(pictures)
         }
     }
 
@@ -420,25 +330,13 @@ class TabManager(
     // region Page actions
 
     fun load(url: String) {
-        if (UserScriptStore.isScript(url)) {
-            scriptOffer = url
-            return
-        }
         val tab = current ?: return
         readerMode.close(tab)
         tab.isRefreshing = false
         tab.url = url
         tab.problem = null
         // Right after the start, the browser screen loads the page as soon as the DNS setting is in place.
-        if (isNetworkReady() || tab.webView != null) webViewFor(tab).open(url)
-    }
-
-    private fun fitToStore(tab: BrowserTab) {
-        val wants = StoreLink.wantsComputer(tab.url)
-        if (if (wants) tab.desktopMode else !tab.isDesktopForStore) return
-        tab.desktopMode = wants
-        tab.isDesktopForStore = wants
-        tab.webView?.let { applyAgent(it, tab) }
+        if (isNetworkReady() || tab.webView != null) webViewFor(tab).loadUrl(url)
     }
 
     fun goHome() {
@@ -480,14 +378,6 @@ class TabManager(
 
     /** Returns false when there is nothing to go back to. */
     fun goBack(): Boolean {
-        if (stepBack()) return true
-        if (current?.url.isNullOrEmpty()) return false
-        goHome()
-        return true
-    }
-
-    /** Like [goBack], but for a place without a start page. */
-    fun stepBack(): Boolean {
         if (fullscreenView != null) {
             exitFullscreen()
             return true
@@ -504,12 +394,15 @@ class TabManager(
             view.goBack()
             return true
         }
+        if (tab.url.isNotEmpty()) {
+            goHome()
+            return true
+        }
         return false
     }
 
     fun setDesktopMode(tab: BrowserTab, enabled: Boolean) {
         readerMode.close(tab)
-        tab.isDesktopForStore = false
         tab.desktopMode = enabled
         // The small version of a site has its own address, which would show it to a computer as well.
         val computerUrl = if (enabled) computerAddress(tab.url) else null
@@ -520,7 +413,7 @@ class TabManager(
             return
         }
         applyAgent(view, tab)
-        if (computerUrl != null) view.open(computerUrl) else if (tab.url.isNotEmpty()) view.reload()
+        if (computerUrl != null) view.loadUrl(computerUrl) else if (tab.url.isNotEmpty()) view.reload()
     }
 
     private fun computerAddress(url: String): String? {
@@ -537,14 +430,14 @@ class TabManager(
         }
         readerMode.close(tab)
         tab.untranslatedUrl = tab.url
-        webViewFor(tab).open(translated)
+        webViewFor(tab).loadUrl(translated)
     }
 
     fun showOriginal(tab: BrowserTab) {
         val original = TranslateProxy.original(tab.url).takeIf { it != tab.url } ?: tab.untranslatedUrl
         if (original.isEmpty()) return goHome()
         readerMode.close(tab)
-        webViewFor(tab).open(original)
+        webViewFor(tab).loadUrl(original)
     }
 
     /** The address to give to other people and apps. Null when there is no page. */
@@ -565,7 +458,6 @@ class TabManager(
             if (BrowsingData.FORMS in chosen) clearForms()
             if (BrowsingData.HISTORY in chosen) {
                 closedTab = null
-                closedBefore.clear()
                 tabs.forEach { tab ->
                     tab.webView?.clearHistory()
                     // A sleeping tab opens its page again, but without the way back.
@@ -606,27 +498,7 @@ class TabManager(
 
     fun attach(activity: Context) {
         activityContext = activity
-        dressPages()
-    }
-
-    private fun dressPages() {
-        val context = pageTheme.dress(activityContext ?: return)
-        tabs.forEach { tab -> listOfNotNull(tab.webView, tab.reader?.view).forEach { (it.context as? MutableContextWrapper)?.setBaseContext(context) } }
-    }
-
-    private var pageTheme = PageTheme(isDark = false, isForced = false)
-
-    /** Light or dark pages. Open ones change at once where Chrome can do that. */
-    fun setPageTheme(theme: PageTheme) {
-        if (theme == pageTheme) return
-        pageTheme = theme
-        dressPages()
-        tabs.forEach { tab ->
-            tab.webView?.let { view ->
-                theme.apply(view.settings)
-                view.dispatchConfigurationChanged(view.resources.configuration)
-            }
-        }
+        tabs.forEach { tab -> listOfNotNull(tab.webView, tab.reader?.view).forEach { (it.context as? MutableContextWrapper)?.setBaseContext(activity) } }
     }
 
     fun detach(activity: Context) {
@@ -651,12 +523,12 @@ class TabManager(
     fun cookiesFor(url: String, private: Boolean): String? =
         (if (private) incognito?.cookies else CookieManager.getInstance())?.getCookie(url)
 
-    fun userAgentOf(tab: BrowserTab): String = tab.webView?.settings?.userAgentString ?: agent
+    fun userAgentOf(tab: BrowserTab): String = tab.webView?.settings?.userAgentString ?: mobileAgent
 
     private fun identityOf(tab: BrowserTab) = PageIdentity(userAgentOf(tab)) { cookiesFor(it, tab.incognito) }
 
     /** Reads all qualities from the page link, when the user asks for it. */
-    fun searchPage(tab: BrowserTab) = finder.searchPage(tab, identityOf(tab))
+    fun searchPage(tab: BrowserTab) = finder.searchPage(tab, identityOf(tab), automatic = false)
 
     fun linkTasks(tab: BrowserTab, info: MediaInfo) =
         LinkTaskBuilder(info, finder.linkCookies(info.pageUrl, identityOf(tab)), userAgentOf(tab), tab.incognito)
@@ -746,22 +618,19 @@ class TabManager(
                 tab.tappedAt = SystemClock.elapsedRealtime()
             }
             "playing" -> {
-                tab.played.onPlaying(tab.url)
                 tab.player = reply
                 tab.isPlaying = true
                 if (message.width > 0 && message.height > 0) tab.isWideVideo = message.width >= message.height
                 continueWhereStopped(tab, message)
             }
             "time" -> {
-                // Also here: some sites change the address while the next video already plays.
-                tab.played.onPlaying(tab.url)
                 tab.isPlaying = true
                 rememberPosition(tab, message)
             }
             "paused" -> {
                 tab.isPlaying = false
                 rememberPosition(tab, message)
-                if (!browserVisible) WebAudioService.stop(appContext, this)
+                if (!browserVisible) WebAudioService.stop(appContext)
             }
         }
         finder.onMessage(tab, message, identityOf(tab))
@@ -871,19 +740,18 @@ class TabManager(
         tabs.forEach { if (it != playing) it.webView?.onPause() }
         // Only here, when the whole app leaves the screen in silence. Never when switching tabs: it would stop the open one too.
         if (!keepsSound) readAloud.pause()
-        if (playing != null || readAloud.isSpeaking) WebAudioService.start(appContext, this)
-        if (playing == null && timers.rest(this)) {
+        if (playing != null || readAloud.isSpeaking) WebAudioService.start(appContext)
+        if (playing == null) {
             tabs.firstNotNullOfOrNull { it.webView }?.let {
                 it.pauseTimers()
-                timers.areStopped = true
+                timersPaused = true
             }
         }
     }
 
     fun onVisible() {
         browserVisible = true
-        timers.wake(this)
-        WebAudioService.stop(appContext, this)
+        WebAudioService.stop(appContext)
         tabs.forEach { it.webView?.keepPlaying = false }
         tabs.firstNotNullOfOrNull { it.webView }?.let(::resumeTimers)
         tabs.forEach { if (it.webView != null) it.savedState = null }
@@ -892,8 +760,8 @@ class TabManager(
 
     /** Android may have closed every page in the background. Then the first new one starts the timers again. */
     private fun resumeTimers(view: WebView) {
-        if (!timers.areStopped || timers.isResting) return
-        timers.areStopped = false
+        if (!timersPaused || !browserVisible) return
+        timersPaused = false
         view.resumeTimers()
     }
 
@@ -921,40 +789,16 @@ class TabManager(
         val view = webViewFor(tab)
         val state = tab.savedState
         tab.savedState = null
-        if (state == null || view.restoreState(state) == null) view.open(tab.url)
-    }
-
-    /** With the data saver, sites are asked for their smaller pages. */
-    private fun WebView.open(url: String) {
-        tabs.firstOrNull { it.webView === this }?.let(::fitToStore)
-        if (saving?.now?.data != null) loadUrl(url, mapOf("Save-Data" to "on")) else loadUrl(url)
-    }
-
-    /** What the data saver leaves out in [tab]. A change counts for the next page, pictures at once. */
-    private fun applySaver(view: WebView, tab: BrowserTab) {
-        val saver = saving?.now?.data
-        view.settings.blockNetworkImage = saver?.noPictures == true && !tab.wantsPictures
-        if (!startsWithPage) return
-        tab.saverScript?.remove()
-        tab.saverScript = if (saver?.noAutoplay != true) null else {
-            val skipped = sites.of(tab.incognito).compatible.joinToString(",") { "'" + it.filter { c -> c.isLetterOrDigit() || c == '.' || c == '-' } + "'" }
-            WebViewCompat.addDocumentStartJavaScript(view, "var bullsSkip=[$skipped];\n" + scripts.text(SiteScript.SAVER), setOf("*"))
-        }
-    }
-
-    fun showPictures(tab: BrowserTab) {
-        tab.wantsPictures = true
-        tab.webView?.let { applySaver(it, tab) }
+        if (state == null || view.restoreState(state) == null) view.loadUrl(tab.url)
     }
 
     @Suppress("SetJavaScriptEnabled", "DEPRECATION")
     private fun createWebView(tab: BrowserTab): BrowserWebView {
         blockServiceWorkerAds()
-        val view = BrowserWebView(MutableContextWrapper(pageTheme.dress(activityContext ?: appContext)))
+        val view = BrowserWebView(MutableContextWrapper(activityContext ?: appContext))
         if (tab.incognito) incognito?.attach(view)
         resumeTimers(view)
         view.layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        pageTheme.apply(view.settings)
         with(view.settings) {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -981,19 +825,9 @@ class TabManager(
         watchPlayers(view, tab)
         watchLogins(view, tab)
         addYouTubeScript(view, tab)
-        addCopyScript(view, tab)
-        applySaver(view, tab)
-        addExtensions(view, tab)
-        view.setFindListener { place, count, _ ->
-            tab.find?.let { find ->
-                find.count = count
-                find.number = if (count == 0) 0 else place + 1
-            }
-        }
         view.webChromeClient = ChromeClient(tab)
         view.setDownloadListener { url, agent, disposition, mime, length ->
-            val addOn = if (url.substringBefore('?').endsWith(".xpi")) StoreLink.of(tab.url) else null
-            if (addOn != null) scriptOffer = addOn.page else if (url.startsWith("http")) {
+            if (url.startsWith("http")) {
                 val name = FileNames.withExtension(FileNames.fromContentDisposition(disposition) ?: FileNames.fromUrl(url), mime)
                 pageDownload = PageDownload(url, name, length, agent)
             } else {
@@ -1001,10 +835,14 @@ class TabManager(
             }
         }
         view.setOnLongClickListener {
-            val pressed = LongPress.of(view.hitTestResult.type, view.hitTestResult.extra)
-            if (pressed != null) longPress = pressed
-            // Plain text belongs to Android, which selects it.
-            pressed != null
+            val hit = view.hitTestResult
+            val value = hit.extra
+            when (hit.type) {
+                WebView.HitTestResult.SRC_ANCHOR_TYPE -> longPress = LongPress(value, null)
+                WebView.HitTestResult.IMAGE_TYPE -> longPress = LongPress(null, value)
+                WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE -> longPress = LongPress(null, value)
+            }
+            longPress != null
         }
         return view
     }
@@ -1065,27 +903,8 @@ class TabManager(
     private var youTubeScript: YouTubeScript? = null
 
     init {
-        // Leaving the Wi-Fi, or a change in the settings.
-        if (saving != null) scope.launch {
-            saving.state.drop(1).collect {
-                withContext(Dispatchers.Main) {
-                    tabs.forEach { tab -> tab.webView?.let { view -> applySaver(view, tab) } }
-                    sleepOldTabs(maxAwake)
-                }
-            }
-        }
-        if (extensions != null) scope.launch {
-            extensions.all.drop(1).collect {
-                withContext(Dispatchers.Main) { tabs.forEach { tab -> tab.webView?.let { view -> addExtensions(view, tab) } } }
-            }
-        }
-        // Follows the "Ad blocker" setting, "Allow ads on this site" and script updates. Open pages change on reload.
+        // Follows the "Block ads" setting, "Allow ads on this site" and script updates. Open pages change on reload.
         scope.launch {
-            val rules = savedSites()
-            withContext(Dispatchers.Main) {
-                sites.load(rules)
-                tabs.forEach { tab -> tab.webView?.let { addCopyScript(it, tab) } }
-            }
             adBlocker.youTubeScript.collect { script ->
                 withContext(Dispatchers.Main) {
                     val isFirst = youTubeScript == null
@@ -1094,7 +913,7 @@ class TabManager(
                         val view = tab.webView ?: return@forEach
                         addYouTubeScript(view, tab)
                         // A page that opened before the script was ready would otherwise show ads until it is reloaded.
-                        if (isFirst) runYouTubeScriptNow(view, tab, tab.url)
+                        if (isFirst) runYouTubeScriptNow(view, tab.url)
                     }
                 }
             }
@@ -1105,127 +924,19 @@ class TabManager(
     private fun addYouTubeScript(view: WebView, tab: BrowserTab) {
         if (!startsWithPage) return
         tab.youTubeScript?.remove()
-        tab.youTubeScript = youTubeScript?.takeIf { adBlocker.mayChangeYouTube(tab.incognito) }?.let {
+        tab.youTubeScript = youTubeScript?.let {
             WebViewCompat.addDocumentStartJavaScript(view, it.code, YouTubeAdBlockScriptManager.YOUTUBE_ORIGINS)
         }
     }
 
     /** For older WebViews: later than ideal, but the script itself makes sure that it runs only once per page. */
-    private fun runYouTubeScriptLate(view: WebView, tab: BrowserTab, url: String) {
-        if (!startsWithPage) runYouTubeScriptNow(view, tab, url)
+    private fun runYouTubeScriptLate(view: WebView, url: String) {
+        if (!startsWithPage) runYouTubeScriptNow(view, url)
     }
 
-    private fun runYouTubeScriptNow(view: WebView, tab: BrowserTab, url: String) {
-        if (!adBlocker.mayChangeYouTube(tab.incognito)) return
+    private fun runYouTubeScriptNow(view: WebView, url: String) {
         if (YouTubeAdBlockScriptManager.YOUTUBE_ORIGINS.none { url == it || url.startsWith("$it/") }) return
         youTubeScript?.let { view.evaluateJavascript(it.code, null) }
-    }
-
-    /** Runs before the scripts of the page, so the page cannot forbid anything first. [runCopyScript] covers what this misses. */
-    private fun addCopyScript(view: WebView, tab: BrowserTab) {
-        if (!startsWithPage) return
-        tab.copyScript?.remove()
-        val origins = sites.of(tab.incognito).copyOrigins
-        tab.copyScript = if (origins.isEmpty()) null else try {
-            WebViewCompat.addDocumentStartJavaScript(view, scripts.text(SiteScript.COPY), origins)
-        } catch (_: IllegalArgumentException) {
-            null // One of the names is too unusual for Chrome.
-        }
-    }
-
-    /** Also for old WebViews, unusual ports and translated pages. The script makes sure itself that it runs only once. */
-    private fun runCopyScript(view: WebView, tab: BrowserTab) {
-        if (sites.of(tab.incognito).freesCopy(tab.pageHost)) view.evaluateJavascript(scripts.text(SiteScript.COPY), null)
-    }
-
-    /** Scripts never run in an incognito tab, where nobody expects a third party to read along. */
-    private fun addExtensions(view: WebView, tab: BrowserTab) {
-        if (!startsWithPage) return
-        tab.extensionScripts.forEach { it.remove() }
-        tab.extensionScripts = programsFor(tab).map { program ->
-            try {
-                WebViewCompat.addDocumentStartJavaScript(view, program.code, program.origins)
-            } catch (_: IllegalArgumentException) {
-                WebViewCompat.addDocumentStartJavaScript(view, program.code, setOf("*")) // One of the names is too unusual for Chrome.
-            }
-        }
-    }
-
-    private fun programsFor(tab: BrowserTab): List<PageProgram> = if (tab.incognito) emptyList() else extensions?.programs(sites.of(false).compatible).orEmpty()
-
-    fun startFind(tab: BrowserTab) {
-        endEdit(tab)
-        readerMode.close(tab)
-        if (tab.find == null && tab.webView != null) tab.find = FindInPage()
-    }
-
-    fun find(tab: BrowserTab, text: String) {
-        val find = tab.find ?: return
-        find.text = text
-        if (text.isNotEmpty()) tab.webView?.findAllAsync(text) else {
-            tab.webView?.clearMatches()
-            find.count = 0
-            find.number = 0
-        }
-    }
-
-    fun findNext(tab: BrowserTab, forward: Boolean) {
-        if ((tab.find?.count ?: 0) > 0) tab.webView?.findNext(forward)
-    }
-
-    fun endFind(tab: BrowserTab) {
-        tab.find = null
-        tab.webView?.clearMatches()
-    }
-
-    /** Changes the rules for the site that [tab] shows. The page loads again where nothing else would show the change. */
-    fun changeSite(tab: BrowserTab, edit: (SiteRules, String) -> SiteRules) {
-        val host = tab.pageHost
-        if (host.isEmpty()) return
-        val before = sites.of(tab.incognito)
-        sites.change(tab.incognito) { edit(it, host) }
-        val after = sites.of(tab.incognito)
-        tabs.forEach { one ->
-            val view = one.webView ?: return@forEach
-            addYouTubeScript(view, one)
-            addCopyScript(view, one)
-            addExtensions(view, one)
-        }
-        val view = tab.webView ?: return
-        if (before.blocksAds(host) != after.blocksAds(host) || before.isCompatible(host) != after.isCompatible(host)) reload(tab)
-        else if (after.freesCopy(host)) runCopyScript(view, tab)
-        else view.evaluateJavascript(SiteScript.STOP_COPY, null)
-    }
-
-    /** Makes room below for the bar that floats over the page. [part] is how much of the height it covers. */
-    fun lift(tab: BrowserTab, part: Float) {
-        tab.webView?.evaluateJavascript(scripts.text("lift.js") + ";window.__bullsLift&&window.__bullsLift($part)", null)
-    }
-
-    /** The text of the page can be changed like in a letter. Only on this phone, and only until the page loads again. */
-    fun editPage(tab: BrowserTab) {
-        readerMode.close(tab)
-        val view = tab.webView ?: return
-        view.evaluateJavascript(scripts.text(SiteScript.EDIT) + SiteScript.START_EDIT) { answer ->
-            if (tab.webView !== view) return@evaluateJavascript
-            if (answer == "1") {
-                tab.isEditing = true
-                view.requestFocus()
-            } else message = "The text of this page cannot be changed"
-        }
-    }
-
-    fun undoEdit(tab: BrowserTab) = stepEdit(tab, "undo", "Nothing to undo")
-    fun redoEdit(tab: BrowserTab) = stepEdit(tab, "redo", "Nothing to redo")
-
-    private fun stepEdit(tab: BrowserTab, step: String, nothing: String) {
-        tab.webView?.evaluateJavascript(SiteScript.step(step)) { if (it != "1") message = nothing }
-    }
-
-    fun endEdit(tab: BrowserTab) {
-        if (!tab.isEditing) return
-        tab.isEditing = false
-        tab.webView?.evaluateJavascript(SiteScript.STOP_EDIT, null)
     }
 
     private val hints = DesktopSite.Hints()
@@ -1234,7 +945,7 @@ class TabManager(
         // Before the user agent changes: the hints of the phone itself are read here the first time.
         hints.apply(view.settings, tab.desktopMode)
         val chrome = Regex("Chrome/\\S+").find(mobileAgent)?.value ?: "Chrome/140.0.0.0"
-        view.settings.userAgentString = if (tab.desktopMode) DesktopSite.userAgent(chrome) else agent
+        view.settings.userAgentString = if (tab.desktopMode) DesktopSite.userAgent(chrome) else mobileAgent
         view.settings.useWideViewPort = true
         view.settings.loadWithOverviewMode = true
         tab.widePageScript?.remove()
@@ -1249,11 +960,6 @@ class TabManager(
         tab.player = null
         tab.youTubeScript = null
         tab.widePageScript = null
-        tab.copyScript = null
-        tab.saverScript = null
-        tab.extensionScripts = emptyList()
-        tab.find = null
-        tab.isEditing = false
         tab.isPlaying = false
         tab.progress = 100
         (view.parent as? ViewGroup)?.removeView(view)
@@ -1306,8 +1012,8 @@ class TabManager(
         val opener = popup.opener ?: return true
         popup.opener = null
         val link = opener.tappedLink.takeIf { SystemClock.elapsedRealtime() - opener.tappedAt < 2_000 }
-        val unwanted = adBlocker.isAdPage(address, opener.pageHost, opener.incognito) ||
-            (adBlocker.blocksPopups(opener.pageHost, opener.incognito) && !PopupGuard.allowsWindow(TranslateProxy.original(address), TranslateProxy.original(opener.url), link?.let(TranslateProxy::original)))
+        val unwanted = adBlocker.isAdPage(address, opener.pageHost) ||
+            (adBlocker.blockPopups && !PopupGuard.allowsWindow(TranslateProxy.original(address), TranslateProxy.original(opener.url), link?.let(TranslateProxy::original)))
         if (unwanted) {
             blockedPopup = BlockedPopup(address, popup.incognito)
             dropPopup(popup)
@@ -1342,25 +1048,13 @@ class TabManager(
     private inner class PageClient(private val tab: BrowserTab) : WebViewClient() {
 
         // Runs on a WebView network thread for every file the page asks for.
-        private fun note(request: WebResourceRequest, isBlocked: Boolean) {
-            if (!developer.pageTools) return
-            val address = request.url.toString()
-            tab.log.add(PageRequest(address, request.method, RequestKind.of(address, request.requestHeaders["Accept"]), isBlocked))
-        }
-
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-            if (request.isForMainFrame) {
-                if (developer.pageTools) tab.log.startPage(PageRequest(request.url.toString(), request.method, RequestKind.PAGE, false))
-                return null
-            }
+            if (request.isForMainFrame) return null
             val url = request.url.toString()
-            if (adBlocker.shouldBlock(url, tab.pageHost, request.requestHeaders["Accept"], tab.incognito)) {
+            if (adBlocker.shouldBlock(url, tab.pageHost, request.requestHeaders["Accept"])) {
                 mainThread.post { tab.blockedAds++ }
-                note(request, isBlocked = true)
                 return emptyResponse()
             }
-            note(request, isBlocked = false)
-            if (saving?.now?.data?.leavesOut(url, request.requestHeaders["Accept"]) == true && !sites.of(tab.incognito).isCompatible(tab.pageHost)) return emptyResponse()
             if (MediaDetector.isSubtitle(url) && !MediaDetector.isLinkSite(tab.url)) {
                 val referer = request.requestHeaders.entries.firstOrNull { it.key.equals("Referer", ignoreCase = true) }?.value
                 mainThread.post { if (tab.webView === view) finder.addSubtitle(tab, url, "", "", "", referer ?: tab.url, identityOf(tab)) }
@@ -1379,18 +1073,13 @@ class TabManager(
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val uri = request.url
             val address = uri.toString()
-            if (request.isForMainFrame && UserScriptStore.isScript(address)) {
-                if (openElsewhere != null) openElsewhere.invoke(address, false) else scriptOffer = address
-                if (tab.opener != null) dropPopup(tab)
-                return true
-            }
             if (tab.opener != null && uri.scheme != "about") {
                 if (!admitPopup(tab, address)) return true
             }
             when (uri.scheme) {
                 "http", "https" -> {
                     val leaving = request.isForMainFrame && !PopupGuard.sameSite(TranslateProxy.realHost(address), tab.pageHost)
-                    if (leaving && adBlocker.isAdPage(address, tab.pageHost, tab.incognito)) {
+                    if (leaving && adBlocker.isAdPage(address, tab.pageHost)) {
                         blockedPopup = BlockedPopup(address, tab.incognito)
                         return true
                     }
@@ -1420,11 +1109,9 @@ class TabManager(
             if (url != tab.problemUrl || SystemClock.elapsedRealtime() - tab.problemAt > 1_000) tab.problem = null
             changePage(view, url)
             tab.pageStarts++
-            tab.find = null
-            tab.isEditing = false
             logins?.onPageStarted(tab.id)
             tab.blockedAds = 0
-            runYouTubeScriptLate(view, tab, url)
+            runYouTubeScriptLate(view, url)
         }
 
         override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
@@ -1435,10 +1122,7 @@ class TabManager(
         }
 
         /** The page is on the screen, but large pictures may still be loading. Early enough for a quick sign-in. */
-        override fun onPageCommitVisible(view: WebView, url: String) {
-            runLoginScript(view, tab, url)
-            runCopyScript(view, tab)
-        }
+        override fun onPageCommitVisible(view: WebView, url: String) = runLoginScript(view, tab, url)
 
         override fun onPageFinished(view: WebView, url: String) {
             tab.isRefreshing = false
@@ -1447,9 +1131,8 @@ class TabManager(
             if (!startsWithPage) {
                 view.evaluateJavascript(scripts.text(PageScript.FILE), null)
                 if (tab.desktopMode) view.evaluateJavascript(DesktopSite.WIDE_PAGE, null)
-                programsFor(tab).filter { it.script.isFor(url) }.forEach { view.evaluateJavascript(it.code, null) }
             }
-            runYouTubeScriptLate(view, tab, url)
+            runYouTubeScriptLate(view, url)
             tab.title = if (tab.problem == null) view.title.orEmpty() else hostOf(url)
             tab.canGoBack = view.canGoBack()
             tab.canGoForward = view.canGoForward()
@@ -1474,11 +1157,6 @@ class TabManager(
             tab.player = null
             tab.youTubeScript = null
             tab.widePageScript = null
-            tab.copyScript = null
-            tab.saverScript = null
-            tab.extensionScripts = emptyList()
-            tab.find = null
-            tab.isEditing = false
             tab.isPlaying = false
             tab.progress = 100
             // Android closing a page that nobody looked at is normal. It simply opens again.
@@ -1524,22 +1202,8 @@ class TabManager(
             tab.progress = newProgress
         }
 
-        override fun onConsoleMessage(message: ConsoleMessage): Boolean {
-            if (!developer.pageTools) return super.onConsoleMessage(message)
-            val kind = when (message.messageLevel()) {
-                ConsoleMessage.MessageLevel.ERROR -> LineKind.ERROR
-                ConsoleMessage.MessageLevel.WARNING -> LineKind.WARNING
-                else -> LineKind.INFO
-            }
-            val file = message.sourceId().orEmpty().substringBefore('?').substringAfterLast('/')
-            tab.log.add(ConsoleLine(kind, message.message().orEmpty(), if (file.isEmpty()) "" else "$file:${message.lineNumber()}"))
-            return true
-        }
-
         override fun onReceivedTitle(view: WebView, title: String?) {
             tab.title = title.orEmpty()
-            val url = view.url ?: return
-            if (!tab.incognito && tab.problem == null && !title.isNullOrBlank() && title != url && url.startsWith("http")) scope.launch { dao.nameHistory(url, title) }
         }
 
         override fun onReceivedIcon(view: WebView, icon: Bitmap?) {

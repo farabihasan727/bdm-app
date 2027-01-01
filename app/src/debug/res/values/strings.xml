@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <!-- The test app, so that nobody takes it for the official one. -->
-    <string name="launcher_name">Bull Dev</string>
-</resources>

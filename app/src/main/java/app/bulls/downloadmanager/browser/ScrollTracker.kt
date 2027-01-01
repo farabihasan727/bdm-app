@@ -104,9 +104,6 @@ interface PageBars {
     /** What the page wins when they are gone, and what of it it has now. */
     val gain: Int
     val gained: Int
-
-    /** True from the moment they begin to leave. */
-    val areAway: Boolean
     fun hide()
     fun show()
 }

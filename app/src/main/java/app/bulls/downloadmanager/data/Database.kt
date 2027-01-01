@@ -226,19 +226,8 @@ interface BrowserDao {
     @Query("SELECT * FROM history ORDER BY visitedAt DESC LIMIT 500")
     fun history(): Flow<List<HistoryEntry>>
 
-    /** Every address of which the start page may show the icon. */
-    @Query("SELECT url FROM history UNION SELECT url FROM bookmarks")
-    suspend fun knownUrls(): List<String>
-
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun addHistory(entry: HistoryEntry)
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun addHistory(entries: List<HistoryEntry>)
-
-    /** Some sites give a page its real name only after it has loaded. */
-    @Query("UPDATE history SET title = :title WHERE url = :url")
-    suspend fun nameHistory(url: String, title: String)
 
     @Query("DELETE FROM history WHERE id = :id")
     suspend fun removeHistory(id: Long)

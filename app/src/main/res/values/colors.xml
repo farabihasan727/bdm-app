@@ -4,8 +4,4 @@
     <color name="orange">#FFFF7A00</color>
     <!-- Behind the first picture while the app opens. The same as "surface" in ui/Theme.kt. -->
     <color name="window">#FFFEF8F4</color>
-    <!-- The first picture, whatever the phone itself is set to. -->
-    <color name="start_light">#FFFEF8F4</color>
-    <color name="start_dark">#FF19120B</color>
-    <color name="start_black">#FF000000</color>
 </resources>

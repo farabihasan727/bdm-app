@@ -1,9 +1,5 @@
 package app.bulls.downloadmanager.data
 
-import app.bulls.downloadmanager.browser.DeveloperOptions
-import app.bulls.downloadmanager.browser.PageMode
-import app.bulls.downloadmanager.webapp.WebApps
-import app.bulls.downloadmanager.webapp.WebApp
 import android.content.Context
 import androidx.compose.runtime.Immutable
 import androidx.datastore.preferences.core.Preferences
@@ -29,11 +25,12 @@ import kotlinx.coroutines.flow.map
 
 private val Context.dataStore by preferencesDataStore(name = "settings")
 
+enum class ThemeMode(val label: String) { SYSTEM("System"), LIGHT("Light"), DARK("Dark") }
+
 enum class SearchEngine(val label: String, val queryUrl: String) {
     GOOGLE("Google", "https://www.google.com/search?q="),
     DUCKDUCKGO("DuckDuckGo", "https://duckduckgo.com/?q="),
     BING("Bing", "https://www.bing.com/search?q="),
-    BAIDU("Baidu", "https://www.baidu.com/s?wd="),
 }
 
 /** Letters of the subtitles in the app's own player, in sp. */
@@ -51,16 +48,12 @@ data class NotificationChoice(
 
 @Immutable
 data class AppSettings(
-    /** Colours, text and shapes of the app. */
-    val look: Look = Look(),
-    /** The bar of the browser and its gestures. */
-    val controls: Controls = Controls(),
+    val theme: ThemeMode = ThemeMode.SYSTEM,
     val threads: Int = 8,
     val parallelDownloads: Int = 3,
     val turbo: Boolean = false,
     val adBlock: Boolean = true,
-    /** What was chosen for single sites. */
-    val sites: SiteRules = SiteRules(),
+    val adBlockOffHosts: Set<String> = emptySet(),
     val searchEngine: SearchEngine = SearchEngine.GOOGLE,
     /** Reads qualities as soon as a video page opens on YouTube and similar sites. */
     val autoQualities: Boolean = true,
@@ -68,14 +61,6 @@ data class AppSettings(
     val blockPopups: Boolean = true,
     /** Keeps the sound of a video going when the screen is off. */
     val backgroundPlay: Boolean = true,
-    val dataSaver: DataSaver = DataSaver(),
-    val webApps: List<WebApp> = emptyList(),
-    /** The numbers of the user scripts that are on. */
-    val extensionsOn: Set<String> = emptySet(),
-    val pageMode: PageMode = PageMode.APP,
-    val developer: DeveloperOptions = DeveloperOptions(),
-    /** Fewer open pages and no extras, to save battery and memory. */
-    val light: LightTime = LightTime.BATTERY,
     /** The screen's highest speed, on phones that have 90 Hz or more. */
     val smoothScrolling: Boolean = true,
     val wifiOnly: Boolean = false,
@@ -116,39 +101,11 @@ data class AppSettings(
 class SettingsStore(private val context: Context) {
     private object Keys {
         val theme = stringPreferencesKey("theme")
-        val lookSeed = intPreferencesKey("look_seed")
-        val lookWallpaper = booleanPreferencesKey("look_wallpaper")
-        val lookLight = stringPreferencesKey("look_light")
-        val lookDark = stringPreferencesKey("look_dark")
-        val lookText = intPreferencesKey("look_text")
-        val lookFont = stringPreferencesKey("look_font")
-        val lookCorners = intPreferencesKey("look_corners")
-        val lookMotion = stringPreferencesKey("look_motion")
-        val addressAtBottom = booleanPreferencesKey("address_at_bottom")
-        val barItems = stringPreferencesKey("bar_items")
-        val swipeTabs = booleanPreferencesKey("swipe_tabs")
-        val swipeIn = stringPreferencesKey("swipe_in")
-        val swipeOut = stringPreferencesKey("swipe_out")
-        val holdTabs = stringPreferencesKey("hold_tabs")
-        val oneRow = booleanPreferencesKey("bar_in_one_row")
-        val ownGestures = stringPreferencesKey("own_gestures")
-        val lookGlass = stringPreferencesKey("look_glass")
-        val dataSaver = stringPreferencesKey("data_saver")
-        val webApps = stringPreferencesKey("web_apps")
-        val extensionsOn = stringSetPreferencesKey("extensions_on")
-        val pageMode = stringPreferencesKey("page_mode")
-        val pageTools = booleanPreferencesKey("page_tools")
-        val remoteInspect = booleanPreferencesKey("remote_inspect")
-        val userAgent = stringPreferencesKey("user_agent")
-        val light = stringPreferencesKey("light_mode_time")
-        val groupTabs = booleanPreferencesKey("group_tabs")
         val threads = intPreferencesKey("threads")
         val parallel = intPreferencesKey("parallel")
         val turbo = booleanPreferencesKey("turbo")
         val adBlock = booleanPreferencesKey("adblock")
         val adBlockOffHosts = stringSetPreferencesKey("adblock_off_hosts")
-        val compatibleHosts = stringSetPreferencesKey("compatible_hosts")
-        val copyHosts = stringSetPreferencesKey("copy_hosts")
         val searchEngine = stringPreferencesKey("search_engine")
         val autoQualities = booleanPreferencesKey("auto_qualities")
         val blockScreenshots = booleanPreferencesKey("block_incognito_screenshots")
@@ -197,48 +154,17 @@ class SettingsStore(private val context: Context) {
     val flow: Flow<AppSettings> = context.dataStore.data.map { it.toSettings() }
 
     private fun Preferences.toSettings() = AppSettings(
-        look = Look(
-            ThemeMode.entries.firstOrNull { it.name == this[Keys.theme] } ?: ThemeMode.SYSTEM,
-            this[Keys.lookSeed],
-            this[Keys.lookWallpaper] ?: false,
-            Look.readColors(this[Keys.lookLight]),
-            Look.readColors(this[Keys.lookDark]),
-            (this[Keys.lookText] ?: 100).coerceIn(Look.textRange),
-            AppFont.entries.firstOrNull { it.name == this[Keys.lookFont] } ?: AppFont.SANS,
-            (this[Keys.lookCorners] ?: 100).coerceIn(Look.cornerRange),
-            MotionStyle.entries.firstOrNull { it.name == this[Keys.lookMotion] } ?: MotionStyle.PLAYFUL,
-            Glass.read(this[Keys.lookGlass]),
-        ),
-        controls = Controls().let { usual ->
-            fun action(name: String?, usually: GestureAction) = GestureAction.entries.firstOrNull { it.name == name } ?: usually
-            Controls(
-                this[Keys.addressAtBottom] ?: usual.addressAtBottom,
-                Controls.readBar(this[Keys.barItems]),
-                this[Keys.swipeTabs] ?: usual.swipeTabs,
-                action(this[Keys.swipeIn], usual.swipeIn),
-                action(this[Keys.swipeOut], usual.swipeOut),
-                action(this[Keys.holdTabs], usual.holdTabs),
-                this[Keys.groupTabs] ?: usual.groupTabs,
-                this[Keys.oneRow] ?: usual.isCompact,
-                OwnGestures.read(this[Keys.ownGestures]),
-            )
-        },
+        theme = ThemeMode.entries.firstOrNull { it.name == this[Keys.theme] } ?: ThemeMode.SYSTEM,
         threads = (this[Keys.threads] ?: 8).coerceIn(1, MAX_PARTS),
         parallelDownloads = (this[Keys.parallel] ?: 3).coerceIn(1, MAX_PARALLEL),
         turbo = this[Keys.turbo] ?: false,
         adBlock = this[Keys.adBlock] ?: true,
-        sites = readSites(),
+        adBlockOffHosts = this[Keys.adBlockOffHosts] ?: emptySet(),
         searchEngine = SearchEngine.entries.firstOrNull { it.name == this[Keys.searchEngine] } ?: SearchEngine.GOOGLE,
         autoQualities = this[Keys.autoQualities] ?: true,
         blockIncognitoScreenshots = this[Keys.blockScreenshots] ?: false,
         blockPopups = this[Keys.blockPopups] ?: true,
         backgroundPlay = this[Keys.backgroundPlay] ?: true,
-        dataSaver = DataSaver.read(this[Keys.dataSaver]),
-        webApps = WebApps.read(this[Keys.webApps]),
-        extensionsOn = this[Keys.extensionsOn] ?: emptySet(),
-        developer = DeveloperOptions(this[Keys.pageTools] ?: false, this[Keys.remoteInspect] ?: false, this[Keys.userAgent].orEmpty()),
-        pageMode = PageMode.entries.firstOrNull { it.name == this[Keys.pageMode] } ?: PageMode.APP,
-        light = LightTime.entries.firstOrNull { it.name == this[Keys.light] } ?: LightTime.BATTERY,
         smoothScrolling = this[Keys.smoothScrolling] ?: true,
         wifiOnly = this[Keys.wifiOnly] ?: false,
         sortByType = this[Keys.sortByType] ?: true,
@@ -288,32 +214,7 @@ class SettingsStore(private val context: Context) {
         toldUpdate = this[Keys.toldUpdate] ?: 0,
     )
 
-    /** [latest] is asked only when it is written, so of two quick changes the second one always wins. */
-    suspend fun setLook(latest: () -> Look) = save {
-        val value = latest()
-        it[Keys.theme] = value.mode.name
-        if (value.seed == null) it.remove(Keys.lookSeed) else it[Keys.lookSeed] = value.seed
-        it[Keys.lookWallpaper] = value.wallpaper
-        it[Keys.lookLight] = Look.writeColors(value.light)
-        it[Keys.lookDark] = Look.writeColors(value.dark)
-        it[Keys.lookText] = value.textPercent
-        it[Keys.lookFont] = value.font.name
-        it[Keys.lookCorners] = value.cornerPercent
-        it[Keys.lookMotion] = value.motion.name
-        it[Keys.lookGlass] = Glass.write(value.glass)
-    }
-    suspend fun setControls(latest: () -> Controls) = save {
-        val value = latest()
-        it[Keys.addressAtBottom] = value.addressAtBottom
-        it[Keys.barItems] = Controls.writeBar(value.bar)
-        it[Keys.swipeTabs] = value.swipeTabs
-        it[Keys.swipeIn] = value.swipeIn.name
-        it[Keys.swipeOut] = value.swipeOut.name
-        it[Keys.holdTabs] = value.holdTabs.name
-        it[Keys.oneRow] = value.isCompact
-        it[Keys.ownGestures] = OwnGestures.write(value.gestures)
-        it[Keys.groupTabs] = value.groupTabs
-    }
+    suspend fun setTheme(value: ThemeMode) = save { it[Keys.theme] = value.name }
     suspend fun setThreads(value: Int) = save { it[Keys.threads] = value }
     suspend fun setParallelDownloads(value: Int) = save { it[Keys.parallel] = value }
     suspend fun setTurbo(value: Boolean) = save { it[Keys.turbo] = value }
@@ -373,26 +274,10 @@ class SettingsStore(private val context: Context) {
     suspend fun setLastUpdateCheck(value: Long) = save { it[Keys.lastUpdateCheck] = value }
     suspend fun setToldUpdate(value: Int) = save { it[Keys.toldUpdate] = value }
 
-    suspend fun setDataSaver(value: DataSaver) = save { it[Keys.dataSaver] = DataSaver.write(value) }
-    suspend fun setWebApps(edit: (List<WebApp>) -> List<WebApp>) = save { it[Keys.webApps] = WebApps.write(edit(WebApps.read(it[Keys.webApps]))) }
-    suspend fun setExtensionsOn(edit: (Set<String>) -> Set<String>) = save { it[Keys.extensionsOn] = edit(it[Keys.extensionsOn] ?: emptySet()) }
-    suspend fun setPageMode(value: PageMode) = save { it[Keys.pageMode] = value.name }
-    suspend fun setDeveloper(value: DeveloperOptions) = save {
-        it[Keys.pageTools] = value.pageTools
-        it[Keys.remoteInspect] = value.remote
-        it[Keys.userAgent] = value.agent
+    suspend fun setAdBlockForHost(host: String, enabled: Boolean) = save {
+        val current = it[Keys.adBlockOffHosts] ?: emptySet()
+        it[Keys.adBlockOffHosts] = if (enabled) current - host else current + host
     }
-    suspend fun setLight(value: LightTime) = save { it[Keys.light] = value.name }
-
-    suspend fun setSites(edit: (SiteRules) -> SiteRules) = save {
-        val rules = edit(it.readSites())
-        it[Keys.adBlockOffHosts] = rules.adsAllowed
-        it[Keys.compatibleHosts] = rules.compatible
-        it[Keys.copyHosts] = rules.copyFree
-    }
-
-    private fun Preferences.readSites() =
-        SiteRules(this[Keys.adBlockOffHosts] ?: emptySet(), this[Keys.compatibleHosts] ?: emptySet(), this[Keys.copyHosts] ?: emptySet())
 
     private suspend fun save(change: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
         context.dataStore.edit { change(it) }

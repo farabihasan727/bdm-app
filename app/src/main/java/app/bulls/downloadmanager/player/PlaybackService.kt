@@ -1,6 +1,5 @@
 package app.bulls.downloadmanager.player
 
-import app.bulls.downloadmanager.browser.TabManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -57,7 +56,7 @@ class WebAudioService : Service() {
             return START_NOT_STICKY
         }
         if (intent?.action == ACTION_PAUSE) {
-            (source ?: Graph.tabs).pauseMedia()
+            Graph.tabs.pauseMedia()
             stopSelf()
         }
         return START_NOT_STICKY
@@ -73,7 +72,7 @@ class WebAudioService : Service() {
             .setSmallIcon(R.drawable.ic_music)
             .setColor(ContextCompat.getColor(this, R.color.orange))
             .setContentTitle("Playing in the background")
-            .setContentText((source ?: Graph.tabs).playingTitle())
+            .setContentText(Graph.tabs.playingTitle())
             .setContentIntent(open)
             .setOngoing(true)
             .addAction(0, "Pause", pause)
@@ -85,11 +84,7 @@ class WebAudioService : Service() {
         private const val CHANNEL = "web_audio"
         private const val NOTIFICATION_ID = 3
 
-        /** The window whose page is heard: the browser or a web app. */
-        private var source: TabManager? = null
-
-        fun start(context: Context, from: TabManager) {
-            source = from
+        fun start(context: Context) {
             try {
                 ContextCompat.startForegroundService(context, Intent(context, WebAudioService::class.java))
             } catch (_: IllegalStateException) {
@@ -97,9 +92,7 @@ class WebAudioService : Service() {
             }
         }
 
-        fun stop(context: Context, from: TabManager) {
-            if (source !== from) return
-            source = null
+        fun stop(context: Context) {
             context.stopService(Intent(context, WebAudioService::class.java))
         }
     }

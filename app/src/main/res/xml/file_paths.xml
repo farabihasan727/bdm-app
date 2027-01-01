@@ -6,6 +6,4 @@
     <cache-path name="shared_app" path="shared_app/" />
     <!-- A new version of this app, for Android's installer. AppUpdater keeps nothing else here. -->
     <cache-path name="app_update" path="app_update/" />
-    <!-- The last screenshot or page source that the user gave to another app. -->
-    <cache-path name="shared_pages" path="shared_pages/" />
 </paths>

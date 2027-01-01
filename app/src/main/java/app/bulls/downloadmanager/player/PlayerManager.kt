@@ -795,7 +795,7 @@ class PlayerManager(
      * tell something is filled, and the cover is the app's own sign.
      */
     private fun masked(): MediaMetadata {
-        val name = if (isListening) "Private audio" else "Private video"
+        val name = if (isListening) "Private Audio" else "Private video"
         return MediaMetadata.Builder()
             .setTitle(name).setDisplayTitle(name)
             .setArtist("").setAlbumTitle("").setAlbumArtist("").setSubtitle("").setDescription("")

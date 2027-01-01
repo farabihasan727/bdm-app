@@ -40,7 +40,7 @@ fun isMasked(item: PlayItem): Boolean = item.isSecret && !Graph.vaultLock.isUnlo
 @Composable
 fun nowPlaying(item: PlayItem): NowPlaying {
     val info = Graph.player.info
-    if (isMasked(item)) return NowPlaying("Private audio", "", "", "", null, isMasked = true)
+    if (isMasked(item)) return NowPlaying("Private Audio", "", "", "", null, isMasked = true)
     val details = listOfNotNull(info?.badge, info?.sampling).filter { it.isNotEmpty() }.joinToString("   ")
     return NowPlaying(info?.title.orEmpty().ifEmpty { item.title }, info?.artist.orEmpty(), info?.album.orEmpty(), details, info?.cover, isMasked = false)
 }
