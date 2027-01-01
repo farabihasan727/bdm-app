@@ -7,50 +7,36 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
-import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ContentTransform
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.consumeWindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.imeAnimationTarget
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
@@ -66,21 +52,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.bulls.downloadmanager.Graph
-import app.bulls.downloadmanager.R
 import app.bulls.downloadmanager.data.AppSettings
 import app.bulls.downloadmanager.data.DownloadTask
 import app.bulls.downloadmanager.download.TypeFilter
@@ -91,18 +69,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
-/** The screens of the app. Settings and the tab switcher are not in the bottom bar: the browser opens them. */
-enum class Section(val label: String, @DrawableRes val icon: Int) {
-    BROWSER("Browser", R.drawable.ic_globe),
-    LINK("Link", R.drawable.ic_link),
-    DOWNLOADS("Downloads", R.drawable.ic_download),
-    SETTINGS("Settings", R.drawable.ic_settings),
-    TABS("Tabs", R.drawable.ic_globe);
-
-    companion object {
-        val inBottomBar = listOf(BROWSER, LINK, DOWNLOADS)
-    }
-}
+/** The screens of the app. Settings and the tab switcher fill the whole screen, without the bottom bar. */
+enum class Section(val hasBottomBar: Boolean) { BROWSER(true), LINK(true), DOWNLOADS(true), SETTINGS(false), TABS(false) }
 
 /** Tells the activity whether a video may float over other apps, and its shape. */
 data class VideoState(val canFloat: Boolean = false, val isWide: Boolean = true, val isOpen: Boolean = false)
@@ -229,9 +197,11 @@ fun BullsRoot(
         var showAbout by rememberSaveable { mutableStateOf(false) }
         var offered by remember { mutableIntStateOf(0) }
         var showUpdate by remember { mutableStateOf(false) }
+        var isMenuOpen by remember { mutableStateOf(false) }
+        var panel by remember { mutableStateOf(MenuPanel.NONE) }
         // Asks once about each new version, and never over a video, the vault or an open menu.
         val update = Graph.updater.found
-        val mayAsk = browserInFront && tabs.fullscreenView == null && !drawer.isOpen && !showAbout
+        val mayAsk = browserInFront && tabs.fullscreenView == null && !drawer.isOpen && !showAbout && !isMenuOpen && panel == MenuPanel.NONE
         LaunchedEffect(update?.code, mayAsk) {
             if (update != null && mayAsk && update.code != settings.toldUpdate && update.code != offered) {
                 offered = update.code
@@ -253,6 +223,25 @@ fun BullsRoot(
         }
         val showsMini = player.isListening && !(section == Section.BROWSER && tabs.current?.reader != null)
         val miniHeight = if (showsMini) miniPlayerHeight() else 0.dp
+        val menu = MenuActions(isMenuOpen, { isMenuOpen = it }, onSection) { panel = it }
+        val focus = LocalFocusManager.current
+        val haptics = rememberHaptics()
+        val goHome: () -> Unit = {
+            // From another screen it leads back to the open page. Only on the page itself it leads to the start page.
+            if (section == Section.BROWSER) {
+                focus.clearFocus()
+                tabs.goHome()
+            } else {
+                onSection(Section.BROWSER)
+            }
+        }
+        val addTab: () -> Unit = {
+            haptics.tick()
+            focus.clearFocus()
+            // An incognito tab leads only to incognito tabs, and a normal one only to normal ones.
+            tabs.newTab(private = tabs.current?.incognito == true)
+            onSection(Section.BROWSER)
+        }
         val closeDrawer: () -> Unit = { scope.launch { drawer.close() } }
 
         ModalNavigationDrawer(
@@ -296,9 +285,9 @@ fun BullsRoot(
             // The browser lays itself out behind the bottom bar, because that goes away while a page is scrolled.
             snackbarHost = { SnackbarHost(snackbar) },
             bottomBar = {
-                if (section in Section.inBottomBar) Column {
+                if (section.hasBottomBar) Column {
                     if (showsMini) MiniPlayer(Modifier.sinksIntoBottomBar(bars))
-                    SlimBottomBar(section, activeCount, onSection, Modifier.leavesDownwards(bars))
+                    BottomBar(section, settings, activeCount, menu, goHome, addTab, Modifier.leavesDownwards(bars))
                 }
             },
         ) { padding ->
@@ -317,6 +306,7 @@ fun BullsRoot(
                         bars,
                         bottom,
                         miniHeight,
+                        isMenuOpen || panel != MenuPanel.NONE,
                         onDownload = ask,
                         onBatch = add,
                         onTabs = {
@@ -325,7 +315,6 @@ fun BullsRoot(
                             incognitoList = tabs.current?.incognito == true
                             onSection(Section.TABS)
                         },
-                        onSettings = { onSection(Section.SETTINGS) },
                         onDrawer = { scope.launch { drawer.open() } },
                     )
                 } else Box(Modifier.fillMaxSize().padding(bottom = bottom).windowInsetsPadding(WindowInsets.imeAnimationTarget)) { when (shown) {
@@ -337,6 +326,16 @@ fun BullsRoot(
                 } } }
             }
         } }
+        // Settings and the tab switcher take care of Back themselves. Always there, so that it stays behind the handlers of
+        // whatever lies over the screen, like the music player.
+        BackHandler(enabled = section == Section.LINK || section == Section.DOWNLOADS) { onSection(Section.BROWSER) }
+        val closePanel = { panel = MenuPanel.NONE }
+        when (panel) {
+            MenuPanel.NONE -> Unit
+            MenuPanel.BOOKMARKS -> BookmarksSheet({ onSection(Section.BROWSER) }, closePanel)
+            MenuPanel.HISTORY -> HistorySheet({ onSection(Section.BROWSER) }, closePanel)
+            MenuPanel.CLEAR -> ClearDataDialog(closePanel)
+        }
         // Made when the menu opens, so it comes before the Back of the page behind it.
         if (drawer.targetValue == DrawerValue.Open) BackHandler { closeDrawer() }
         tabs.fullscreenView?.let { FullscreenVideo(it, inPip) { tabs.exitFullscreen() } }
@@ -386,43 +385,6 @@ private fun AnimatedContentTransitionScope<Section>.sectionChange(): ContentTran
     val gone = fadeOut(tween(Motion.LEAVE))
     val exit = if (initialState == Section.TABS) gone + scaleOut(tween(Motion.SHORT), targetScale = 1.06f) else gone
     return enter togetherWith exit using null
-}
-
-/** 52 dp high, plus only the space that the phone's own navigation needs. */
-@Composable
-private fun SlimBottomBar(section: Section, activeDownloads: Int, onSection: (Section) -> Unit, modifier: Modifier) {
-    Surface(modifier, color = MaterialTheme.colorScheme.surfaceContainer) {
-        Row(Modifier.fillMaxWidth().navigationBarsPadding().height(BOTTOM_BAR).selectableGroup()) {
-            Section.inBottomBar.forEach { item ->
-                val isSelected = item == section
-                val color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                val pill by animateFloatAsState(if (isSelected) 1f else 0f, tween(Motion.MEDIUM, easing = Motion.arrive), label = "pill")
-                val pillColor = MaterialTheme.colorScheme.secondaryContainer
-                Column(
-                    Modifier.weight(1f).fillMaxHeight().selectable(selected = isSelected, role = Role.Tab) { onSection(item) },
-                    verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    BadgedBox(badge = { if (item == Section.DOWNLOADS && activeDownloads > 0) Badge { Text("$activeDownloads") } }) {
-                        // Material's mark for the open section. It is only drawn, so nothing is measured again while it grows.
-                        Box(
-                            Modifier.size(width = 52.dp, height = 26.dp).drawBehind {
-                                val width = size.width * (0.5f + 0.5f * pill)
-                                drawRoundRect(
-                                    pillColor.copy(alpha = pill),
-                                    Offset((size.width - width) / 2, 0f),
-                                    Size(width, size.height),
-                                    CornerRadius(size.height / 2),
-                                )
-                            },
-                            contentAlignment = Alignment.Center,
-                        ) { AppIcon(item.icon, null, size = 20.dp, tint = if (isSelected) MaterialTheme.colorScheme.onSecondaryContainer else color) }
-                    }
-                    Text(item.label, color = color, style = MaterialTheme.typography.labelSmall, lineHeight = 14.sp, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
-                }
-            }
-        }
-    }
 }
 
 /** Hides private pages from screenshots and the recent-apps preview. */

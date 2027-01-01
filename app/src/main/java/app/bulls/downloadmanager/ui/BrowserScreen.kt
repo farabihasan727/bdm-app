@@ -3,7 +3,6 @@ package app.bulls.downloadmanager.ui
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.content.Intent
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
@@ -38,13 +37,9 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
@@ -103,9 +98,7 @@ import app.bulls.downloadmanager.browser.PageProblem
 import app.bulls.downloadmanager.browser.PageSearch
 import app.bulls.downloadmanager.browser.ProbeResult
 import app.bulls.downloadmanager.browser.TabSwipe
-import app.bulls.downloadmanager.browser.TranslateProxy
 import app.bulls.downloadmanager.data.AppSettings
-import app.bulls.downloadmanager.data.Bookmark
 import app.bulls.downloadmanager.data.DownloadTask
 import app.bulls.downloadmanager.data.EngineKind
 import app.bulls.downloadmanager.data.SearchEngine
@@ -125,7 +118,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
-private enum class Panel { NONE, BOOKMARKS, HISTORY, MEDIA, BATCH, CLEAR }
+private enum class Panel { NONE, MEDIA, BATCH }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -136,10 +129,11 @@ fun BrowserScreen(
     bottomBar: Dp,
     /** The part of it that is the small player. */
     miniPlayer: Dp,
+    /** The menu in the bottom bar is open, or something that it opened. */
+    isMenuOpen: Boolean,
     onDownload: (DownloadRequest) -> Unit,
     onBatch: (List<DownloadTask>) -> Unit,
     onTabs: () -> Unit,
-    onSettings: () -> Unit,
     onDrawer: () -> Unit,
 ) {
     val tabs = Graph.tabs
@@ -153,7 +147,6 @@ fun BrowserScreen(
         tabs.ensureLoaded(tab)
     }
 
-    var isBusy by remember { mutableStateOf(false) }
     val field = remember { SearchField() }
     val focus = LocalFocusManager.current
     val search: (String, Boolean) -> Unit = { input, isSearch ->
@@ -169,7 +162,7 @@ fun BrowserScreen(
     // Words that were meant for one tab must not stay open over another.
     LaunchedEffect(tab) { if (field.isOpen) focus.clearFocus() }
     val slide = remember { TabSlide(scope) }
-    val isPinned = isBusy || panel != Panel.NONE || tab.url.isEmpty() || tab.problem != null || tabs.fullscreenView != null ||
+    val isPinned = field.isOpen || isMenuOpen || panel != Panel.NONE || tab.url.isEmpty() || tab.problem != null || tabs.fullscreenView != null ||
         Graph.linkRefresh.waiting != null || WindowInsets.isImeVisible
     LaunchedEffect(isPinned) { bars.isPinned = isPinned }
     LaunchedEffect(tab) { bars.showAtOnce() }
@@ -211,7 +204,7 @@ fun BrowserScreen(
         over = if (field.isOpen) ({ SearchSuggestions(field, tab.incognito, { search(it, true) }) { focus.clearFocus() } }) else null,
     ) {
         Column {
-            AddressBar(tab, settings, field, slide, { search(field.text.text, field.isTyped) }, { isBusy = it }, onPanel = { panel = it }, onTabs = onTabs, onSettings = onSettings, onDrawer = onDrawer)
+            AddressBar(tab, field, slide, { search(field.text.text, field.isTyped) }, onTabs, onDrawer)
             RefreshBanner(tab)
         }
     }
@@ -221,11 +214,8 @@ fun BrowserScreen(
     val close = { panel = Panel.NONE }
     when (panel) {
         Panel.NONE -> Unit
-        Panel.BOOKMARKS -> BookmarksSheet(close)
-        Panel.HISTORY -> HistorySheet(close)
         Panel.MEDIA -> MediaSheet(tab, onDownload, close)
         Panel.BATCH -> BatchSheet(tab, settings, onBatch, close)
-        Panel.CLEAR -> ClearDataDialog(close)
     }
     PageDialogs(tab) { onDownload(DownloadRequest(it, linkedSubtitles(tab, it))) }
 }
@@ -346,31 +336,24 @@ private fun PageProblemScreen(tab: BrowserTab, problem: PageProblem) {
     }
 }
 
-/** Four of these stand in the bar. A little narrower than high, so the address keeps enough room on small phones. */
+/** The menu on the left and the tabs on the right. A little narrower than high, so the address keeps enough room on small phones. */
 private val BAR_BUTTON = 44.dp
 
 @Composable
 private fun AddressBar(
     tab: BrowserTab,
-    settings: AppSettings,
     edit: SearchField,
     slide: TabSlide,
     onGo: () -> Unit,
-    /** True while the address is being edited or the menu is open. */
-    onBusy: (Boolean) -> Unit,
-    onPanel: (Panel) -> Unit,
     onTabs: () -> Unit,
-    onSettings: () -> Unit,
     onDrawer: () -> Unit,
 ) {
     val tabs = Graph.tabs
     val focus = LocalFocusManager.current
     val editing = edit.isOpen
-    var menu by remember { mutableStateOf(false) }
     // Changes twice for each page, not with every step of the progress.
     val isLoading by remember(tab) { derivedStateOf { tab.progress in 1..99 } }
     val shown = if (editing) edit.text else TextFieldValue(nameOf(tab))
-    LaunchedEffect(editing || menu) { onBusy(editing || menu) }
     val haptics = rememberHaptics()
     val swipe = rememberUpdatedState(
         SwipeTabs(
@@ -386,10 +369,6 @@ private fun AddressBar(
             // Closes the keyboard, which would cover half of the menu.
             focus.clearFocus()
             onDrawer()
-        }
-        SlimIconButton(R.drawable.ic_home, "Start page", width = BAR_BUTTON) {
-            focus.clearFocus()
-            tabs.goHome()
         }
         Box(Modifier.weight(1f).height(36.dp).onSizeChanged { slide.width = it.width.toFloat() }.clipToBounds().swipeTabs(slide) { swipe.value }) {
             slide.other?.let { OtherAddress(it, Modifier.graphicsLayer { translationX = slide.otherShift }) }
@@ -433,10 +412,6 @@ private fun AddressBar(
         ) {
             TabCount(tabs.tabs.size)
         }
-        Box {
-            SlimIconButton(R.drawable.ic_more, "Menu", width = BAR_BUTTON) { menu = true }
-            DropdownMenu(menu, { menu = false }) { BrowserMenu(tab, settings, onPanel, onSettings) { menu = false } }
-        }
     }
 }
 
@@ -462,72 +437,6 @@ private fun OtherAddress(tab: BrowserTab, modifier: Modifier) {
             overflow = TextOverflow.Ellipsis,
         )
     }
-}
-
-@Composable
-private fun BrowserMenu(tab: BrowserTab, settings: AppSettings, onPanel: (Panel) -> Unit, onSettings: () -> Unit, close: () -> Unit) {
-    val tabs = Graph.tabs
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val hasPage = tab.url.isNotEmpty()
-
-    @Composable
-    fun item(label: String, icon: Int, enabled: Boolean = true, isChecked: Boolean? = null, action: () -> Unit) = DropdownMenuItem(
-        text = { Text(label) },
-        onClick = {
-            close()
-            action()
-        },
-        leadingIcon = { AppIcon(icon, null) },
-        trailingIcon = isChecked?.let { { Checkbox(it, onCheckedChange = null) } },
-        enabled = enabled,
-    )
-
-    item("New tab", R.drawable.ic_add) { tabs.newTab() }
-    item("New incognito tab", R.drawable.ic_incognito) { tabs.newTab(private = true) }
-    if (tab.incognito) item("Exit from Incognito", R.drawable.ic_exit) { tabs.exitIncognito() }
-    HorizontalDivider()
-    item("Forward", R.drawable.ic_forward, tab.canGoForward) { tab.webView?.goForward() }
-    item("Bookmarks", R.drawable.ic_star) { onPanel(Panel.BOOKMARKS) }
-    item("History", R.drawable.ic_history) { onPanel(Panel.HISTORY) }
-    HorizontalDivider()
-    if (hasPage) {
-        item("Add to bookmarks", R.drawable.ic_star_filled) {
-            val bookmark = Bookmark(url = tab.url, title = tab.title.ifEmpty { tab.url })
-            scope.launch { Graph.database.browser().addBookmark(bookmark) }
-            tabs.message = "Bookmark saved"
-        }
-    }
-    item("Share", R.drawable.ic_share) {
-        val address = tabs.shareAddress(tab)
-        if (address == null) {
-            tabs.message = "Nothing to share"
-        } else {
-            val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT, tab.title).putExtra(Intent.EXTRA_TEXT, address)
-            context.startActivity(Intent.createChooser(send, null))
-        }
-    }
-    if (TranslateProxy.isTranslated(tab.url)) {
-        item("Show Original", R.drawable.ic_translate) { tabs.showOriginal(tab) }
-    } else {
-        item("Translate to Bangla", R.drawable.ic_translate) { tabs.translatePage(tab) }
-    }
-    if (tab.reader != null) item("Exit Reading Mode", R.drawable.ic_book) { tabs.readerMode.close(tab) }
-    else item("Reading Mode", R.drawable.ic_book) { tabs.readerMode.open(tab) }
-    item("Desktop Site", R.drawable.ic_desktop, isChecked = tab.desktopMode) { tabs.setDesktopMode(tab, !tab.desktopMode) }
-    if (hasPage) {
-        if (settings.adBlock) {
-            val host = TranslateProxy.realHost(tab.url).removePrefix("www.")
-            val off = host in settings.adBlockOffHosts
-            item(if (off) "Block ads on this site" else "Allow ads on this site (${tab.blockedAds} blocked)", R.drawable.ic_shield) {
-                Graph.scope.launch { Graph.settings.setAdBlockForHost(host, enabled = off) }
-                tabs.message = "Reload the page to see the change"
-            }
-        }
-    }
-    HorizontalDivider()
-    item("Clear browsing data", R.drawable.ic_clear_data) { onPanel(Panel.CLEAR) }
-    item("Settings", R.drawable.ic_settings) { onSettings() }
 }
 
 private val quickLinks = listOf(
@@ -592,18 +501,19 @@ private fun GoogleSearch(open: () -> Unit) {
     }
 }
 
+/** [onOpen] is called after a page was chosen. It can be on another screen than the browser. */
 @Composable
-private fun BookmarksSheet(close: () -> Unit) {
+fun BookmarksSheet(onOpen: () -> Unit, close: () -> Unit) {
     val dao = Graph.database.browser()
     val scope = rememberCoroutineScope()
     val bookmarks by remember { dao.bookmarks() }.collectAsState(initial = emptyList())
-    PageListSheet("Bookmarks", bookmarks.map { Triple(it.id, it.title, it.url) }, "Open a page and choose \"Add to bookmarks\" in the menu.", close, null) { _, url ->
+    PageListSheet("Bookmarks", bookmarks.map { Triple(it.id, it.title, it.url) }, "Open a page and choose \"Add to bookmarks\" in the menu.", onOpen, close, null) { _, url ->
         scope.launch { dao.removeBookmark(url) }
     }
 }
 
 @Composable
-private fun HistorySheet(close: () -> Unit) {
+fun HistorySheet(onOpen: () -> Unit, close: () -> Unit) {
     val dao = Graph.database.browser()
     val scope = rememberCoroutineScope()
     val history by remember { dao.history() }.collectAsState(initial = emptyList())
@@ -611,6 +521,7 @@ private fun HistorySheet(close: () -> Unit) {
         "History",
         remember(history) { history.map { Triple(it.id, it.title, it.url) } },
         "Pages you visit appear here. Incognito pages never do.",
+        onOpen,
         close,
         clearAll = {
             Graph.scope.launch {
@@ -626,6 +537,7 @@ private fun PageListSheet(
     title: String,
     pages: List<Triple<Long, String, String>>,
     emptyText: String,
+    onOpen: () -> Unit,
     close: () -> Unit,
     clearAll: (() -> Unit)?,
     remove: (Long, String) -> Unit,
@@ -645,6 +557,7 @@ private fun PageListSheet(
                     modifier = Modifier.clickable {
                         Graph.tabs.load(url)
                         close()
+                        onOpen()
                     },
                 )
             }

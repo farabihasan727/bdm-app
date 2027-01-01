@@ -1,11 +1,13 @@
 ## বাংলা
 
-- ডাউনলোডের তালিকা এখন চিকন, তাই এক স্ক্রিনে আগের চেয়ে বেশি ফাইল দেখা যায়।
-- প্রতিটি ফাইলের পাশে তার ধরনের আইকন ও নাম: ভিডিও, অডিও, সাবটাইটেল, ডকুমেন্ট, ছবি, জিপ বা অ্যাপ। ছবির ফাইলে ছবিটিই দেখা যায়।
-- Facebook-এর ভিডিওর নামের আগে "24K views · 386 reactions" থাকলে তালিকায় তা বাদ দিয়ে আসল নামটি দেখায়। ফাইলের নাম বদলায় না।
+- নিচের বারে এখন Home, New tab, Link ও Menu। বারটি আগের চেয়ে চিকন, আর ওপরে ঠিকানা লেখার জায়গা আরও চওড়া।
+- Home চাপলে Link বা Downloads থেকে খোলা পাতায় ফেরে। পাতা খোলা থাকা অবস্থায় চাপলে শুরুর পাতায় যায়।
+- + চাপলে সাথে সাথে নতুন ট্যাব খোলে। ইনকগনিটোতে থাকলে নতুন ট্যাবও ইনকগনিটোতেই খোলে।
+- Downloads এখন নিচের ডান কোণার ৩ ডট মেনুতে, সবার ওপরে। ডাউনলোড চললে ৩ ডটের পাশে কমলা বিন্দু থাকে, আর মেনুতে সংখ্যা দেখা যায়।
 
 ## English
 
-- The list of downloads is slimmer, so more files fit on one screen.
-- Each file shows its kind with an icon and a word: video, audio, subtitle, document, photo, archive or app. Photos show themselves.
-- Videos from Facebook show their real name in the list, without "24K views · 386 reactions" in front of it. The file keeps its name.
+- The bottom bar now has Home, New tab, Link and Menu. It is slimmer, and the address at the top has more room.
+- Home leads from Link or Downloads back to the open page. On the page itself it leads to the start page.
+- The + opens a new tab at once. In Incognito the new tab is an incognito tab too.
+- Downloads is now the first entry of the 3-dot menu in the lower right corner. While something downloads, the 3 dots have an orange dot and the menu shows how many.

@@ -31,7 +31,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Without the space for the phone's own navigation below it. */
-internal val BOTTOM_BAR = 52.dp
+internal val BOTTOM_BAR = 47.dp
 
 /**
  * The address bar and the bottom bar, which go away while the user scrolls down a page.

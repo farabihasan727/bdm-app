@@ -39,7 +39,7 @@ import app.bulls.downloadmanager.util.hostOf
 /** yt-dlp reads its links again at every try, so only these two kinds can go stale. */
 val DownloadTask.canRefreshLink: Boolean get() = engine == EngineKind.HTTP || engine == EngineKind.HLS
 
-/** Everything the link refresh wants to ask. [onBrowser] shows the Browser tab. */
+/** Everything the link refresh wants to ask. [onBrowser] shows the browser. */
 @Composable
 fun RefreshLinkDialogs(onBrowser: () -> Unit) {
     val refresh = Graph.linkRefresh

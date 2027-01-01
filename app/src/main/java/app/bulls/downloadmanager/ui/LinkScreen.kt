@@ -107,7 +107,7 @@ fun LinkScreen(onDownload: (DownloadRequest) -> Unit) {
                     Column(Modifier.weight(1f)) {
                         Text("Use my sign-in")
                         Text(
-                            "Sends your cookies for that site from the Browser tab. Needed for posts only you can see.",
+                            "Sends your cookies for that site from the browser. Needed for posts only you can see.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
