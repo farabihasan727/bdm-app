@@ -21,7 +21,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.AlertDialog
@@ -31,7 +30,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -48,7 +46,6 @@ import app.bulls.downloadmanager.Graph
 import app.bulls.downloadmanager.R
 import app.bulls.downloadmanager.data.AppSettings
 import app.bulls.downloadmanager.data.SearchEngine
-import app.bulls.downloadmanager.data.SettingsStore
 import app.bulls.downloadmanager.data.ThemeMode
 import app.bulls.downloadmanager.extractor.ShareAndClipboardHandler
 import app.bulls.downloadmanager.extractor.friendlyError
@@ -56,7 +53,6 @@ import app.bulls.downloadmanager.update.AutoUpdate
 import app.bulls.downloadmanager.util.ErrorLog
 import app.bulls.downloadmanager.util.formatBytes
 import java.io.IOException
-import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -83,7 +79,6 @@ private fun SettingsList(settings: AppSettings, modifier: Modifier) {
             Options(ThemeMode.entries, settings.theme, { it.label }) { scope.launch { store.setTheme(it) } }
         }
         HorizontalDivider()
-        NumberSetting("Downloads at the same time", null, settings.parallelDownloads, 1, SettingsStore.MAX_PARALLEL) { scope.launch { store.setParallelDownloads(it) } }
         SwitchSetting("Wi-Fi only", "Downloads wait when only mobile data is available.", settings.wifiOnly) {
             scope.launch { store.setWifiOnly(it) }
         }
@@ -274,21 +269,6 @@ private fun <T> Options(options: List<T>, selected: T, label: (T) -> String, onS
                 Text(label(option), maxLines = 1)
             }
         }
-    }
-}
-
-@Composable
-private fun NumberSetting(title: String, note: String?, value: Int, min: Int, max: Int, onChange: (Int) -> Unit) {
-    var position by remember(value) { mutableFloatStateOf(value.toFloat()) }
-    Setting("$title: ${position.roundToInt()}") {
-        if (note != null) Note(note)
-        Slider(
-            value = position,
-            onValueChange = { position = it },
-            onValueChangeFinished = { onChange(position.roundToInt()) },
-            valueRange = min.toFloat()..max.toFloat(),
-            steps = max - min - 1,
-        )
     }
 }
 
