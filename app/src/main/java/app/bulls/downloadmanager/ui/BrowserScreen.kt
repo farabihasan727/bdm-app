@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -37,6 +38,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledTonalButton
@@ -68,9 +70,12 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -113,6 +118,8 @@ import app.bulls.downloadmanager.util.formatBytes
 import app.bulls.downloadmanager.util.formatDuration
 import app.bulls.downloadmanager.util.hostOf
 import app.bulls.downloadmanager.util.toBrowserUrl
+import app.bulls.downloadmanager.wallpaper.DailyPicture
+import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
@@ -254,7 +261,7 @@ private fun OpenPage(tab: BrowserTab, settings: AppSettings, bars: HidingBars, o
     val reader = tab.reader
     Box(Modifier.fillMaxSize()) {
         if (view == null && tab.url.isEmpty()) {
-            StartPage(tab, onSearch)
+            StartPage(tab, settings, onSearch)
         } else {
             FollowScrolling(view, bars)
             RefreshablePage(tab) {
@@ -445,12 +452,53 @@ private val quickLinks = listOf(
 )
 
 @Composable
-private fun StartPage(tab: BrowserTab, onSearch: () -> Unit) {
+private fun StartPage(tab: BrowserTab, settings: AppSettings, onSearch: () -> Unit) {
     val tabs = Graph.tabs
     val incognito = tab.incognito
+    // One photo for as long as this start page is open. The first one ever comes in while it is already on the screen.
+    val daily = Graph.dailyPictures
+    val hasPictures = !incognito && settings.dailyPictures && daily.pictures.isNotEmpty()
+    val picture = remember(hasPictures) { if (hasPictures) daily.next() else null }
+    Box(Modifier.fillMaxSize()) {
+        if (picture != null) StartPicture(picture)
+        StartContent(tab, picture != null, onSearch)
+        if (picture != null) PictureCredit(picture, Modifier.align(Alignment.BottomStart)) { tabs.load(picture.page) }
+    }
+}
+
+/** Fills the page. A light shade keeps the white letters readable on bright photos. */
+@Composable
+private fun StartPicture(picture: DailyPicture) {
+    AsyncImage(picture.file, null, Modifier.fillMaxSize().background(PICTURE_GROUND), contentScale = ContentScale.Crop)
+    Box(Modifier.fillMaxSize().drawBehind { drawRect(PICTURE_SHADE) })
+}
+
+private val PICTURE_GROUND = Color(0xFF1C2126)
+private val PICTURE_SHADE = Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.5f), 0.55f to Color.Black.copy(alpha = 0.15f), 1f to Color.Black.copy(alpha = 0.3f))
+
+/** What the photo shows and whose it is, as Bing writes it. */
+@Composable
+private fun PictureCredit(picture: DailyPicture, modifier: Modifier, onClick: () -> Unit) {
+    Text(
+        picture.credit,
+        modifier.padding(12.dp).clip(MaterialTheme.shapes.small).background(Color.Black.copy(alpha = 0.5f))
+            .clickable(onClickLabel = "About this photo", role = Role.Button, onClick = onClick).padding(horizontal = 10.dp, vertical = 6.dp),
+        style = MaterialTheme.typography.labelSmall,
+        color = Color.White,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+@Composable
+private fun StartContent(tab: BrowserTab, onPicture: Boolean, onSearch: () -> Unit) {
+    val tabs = Graph.tabs
+    val incognito = tab.incognito
+    val onGround = if (onPicture) Color.White else MaterialTheme.colorScheme.onSurface
     val bookmarks by remember { Graph.database.browser().bookmarks() }.collectAsState(initial = emptyList())
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+        // The last entry can be scrolled out from behind the line about the photo.
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp).padding(bottom = if (onPicture) 48.dp else 0.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
@@ -463,15 +511,18 @@ private fun StartPage(tab: BrowserTab, onSearch: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else {
-            Image(painterResource(R.drawable.logo), null, Modifier.padding(top = 16.dp).size(120.dp))
-            Text("BULL DOWNLOAD MANAGER", style = MaterialTheme.typography.titleLarge, fontSize = 20.sp, fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center)
+            Image(painterResource(R.drawable.logo), null, Modifier.padding(top = if (onPicture) 0.dp else 16.dp).size(if (onPicture) 72.dp else 120.dp))
+            Text("BULL DOWNLOAD MANAGER", style = MaterialTheme.typography.titleLarge, fontSize = 20.sp, fontWeight = FontWeight.Black, color = onGround, textAlign = TextAlign.Center)
         }
         GoogleSearch(onSearch)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), maxItemsInEachRow = 3) {
-            quickLinks.forEach { (name, url) -> FilledTonalButton(onClick = { tabs.load(url) }) { Text(name) } }
+            // On a photo they let it shine through, and are narrow enough for three in a row.
+            val colors = if (onPicture) ButtonDefaults.filledTonalButtonColors(Color.Black.copy(alpha = 0.5f), Color.White) else ButtonDefaults.filledTonalButtonColors()
+            val space = if (onPicture) PaddingValues(horizontal = 16.dp) else ButtonDefaults.ContentPadding
+            quickLinks.forEach { (name, url) -> FilledTonalButton(onClick = { tabs.load(url) }, colors = colors, contentPadding = space) { Text(name) } }
         }
         if (!incognito && bookmarks.isNotEmpty()) {
-            Text("Bookmarks", Modifier.fillMaxWidth(), style = MaterialTheme.typography.titleSmall)
+            Text("Bookmarks", Modifier.fillMaxWidth(), style = MaterialTheme.typography.titleSmall, color = onGround)
             bookmarks.take(8).forEach { bookmark ->
                 Surface(onClick = { tabs.load(bookmark.url) }, shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
                     Text(bookmark.title, Modifier.fillMaxWidth().padding(16.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)

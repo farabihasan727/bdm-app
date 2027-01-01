@@ -9,13 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
 import android.media.AudioManager
-import android.media.Ringtone
-import android.media.RingtoneManager
-import android.os.Build
-import android.os.SystemClock
-import android.os.VibrationEffect
-import android.os.Vibrator
-import android.os.VibratorManager
+import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -28,8 +22,9 @@ import app.bulls.downloadmanager.data.TaskStatus
 /**
  * Everything that downloads show outside the app.
  *
- * Android never lets an app change the sound or vibration of a channel after it was made. So every channel here is
- * silent, and this object plays the sound and vibrates by itself. The switches in the menu then work at once.
+ * Android never lets an app change the sound or vibration of a channel after it was made. So there is one channel for each
+ * way the switches in the menu can stand, made when it is first needed. An app that plays the sound by itself is not heard
+ * on many phones, because Android and the makers of phones stop sounds from apps in the background.
  */
 object DownloadNotifications {
     const val PROGRESS_ID = 1
@@ -37,9 +32,6 @@ object DownloadNotifications {
     private const val UPDATE_ID = 900
     private const val CHANNEL_PROGRESS = "progress"
     private const val CHANNEL_PROGRESS_QUIET = "progress_quiet"
-    private const val CHANNEL_DONE_WINDOW = "done_window"
-    private const val CHANNEL_DONE_QUIET = "done_quiet"
-    private const val CHANNEL_UPDATE = "app_updates"
 
     /** Made its own sound, which no switch could turn off. */
     private const val CHANNEL_OLD = "done"
@@ -47,10 +39,6 @@ object DownloadNotifications {
     /** Follows the settings. Kept here because a service has to show its notification before any setting can be read. */
     @Volatile
     var choice = NotificationChoice()
-
-    /** Held while it plays. Otherwise Android can clean it up in the middle of the sound. */
-    private var ringtone: Ringtone? = null
-    private var lastAlert = Long.MIN_VALUE / 2
 
     fun createChannels(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)
@@ -63,9 +51,6 @@ object DownloadNotifications {
         )
         make(CHANNEL_PROGRESS, "Download progress", NotificationManager.IMPORTANCE_LOW)
         make(CHANNEL_PROGRESS_QUIET, "Download progress, hidden as far as possible", NotificationManager.IMPORTANCE_MIN)
-        make(CHANNEL_DONE_WINDOW, "Finished downloads, with a window", NotificationManager.IMPORTANCE_HIGH)
-        make(CHANNEL_DONE_QUIET, "Finished downloads, quiet", NotificationManager.IMPORTANCE_LOW)
-        make(CHANNEL_UPDATE, "App Updates", NotificationManager.IMPORTANCE_HIGH)
     }
 
     /** False when the user blocked the app's notifications in Android, or never allowed them. */
@@ -127,80 +112,85 @@ object DownloadNotifications {
     fun showUpdate(context: Context, version: String): Boolean {
         val now = choice
         if (!now.isOn || !mayPost(context)) return false
-        // Made here as well: without a download, nothing has made them yet.
-        createChannels(context)
         val open = PendingIntent.getActivity(
             context,
             7,
             Intent(context, MainActivity::class.java).setAction(MainActivity.ACTION_SHOW_UPDATE),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val notification = builder(context, CHANNEL_UPDATE)
+        val notification = builder(context, channel(context, Kind.UPDATE, now))
             .setContentTitle("BDM $version is here")
             .setContentText("Tap to see what is new.")
             .setContentIntent(open)
             .setAutoCancel(true)
-            .setSilent(!now.window)
             .build()
         notify(context, UPDATE_ID, notification)
-        alert(context, now)
         return true
     }
 
     private fun tell(context: Context, id: Int, title: String, text: String) {
         val now = choice
         if (!now.isOn || !mayPost(context)) return
-        val notification = builder(context, if (now.window) CHANNEL_DONE_WINDOW else CHANNEL_DONE_QUIET)
+        val notification = builder(context, channel(context, Kind.DONE, now))
             .setContentTitle(title)
             .setContentText(text)
             .setAutoCancel(true)
             .build()
         notify(context, id, notification)
-        alert(context, now)
     }
 
-    /** Sound and vibration as chosen, but never against the phone's own silent mode or "Do not disturb". */
-    @Synchronized
-    private fun alert(context: Context, now: NotificationChoice) {
-        if (!now.sound && !now.vibrate) return
-        val filter = context.getSystemService(NotificationManager::class.java).currentInterruptionFilter
-        if (filter > NotificationManager.INTERRUPTION_FILTER_ALL) return
-        // Several files that finish together make one sound.
-        val time = SystemClock.elapsedRealtime()
-        if (time - lastAlert < 1_500) return
-        lastAlert = time
-        val mode = context.getSystemService(AudioManager::class.java).ringerMode
-        val usage = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_NOTIFICATION)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-            .build()
-        try {
-            if (now.sound && mode == AudioManager.RINGER_MODE_NORMAL) {
-                ringtone?.stop()
-                // Null when the user has chosen "None" as the phone's notification sound.
-                ringtone = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-                    ?.let { RingtoneManager.getRingtone(context, it) }
-                    ?.apply {
-                        audioAttributes = usage
-                        play()
-                    }
-            }
-            if (now.vibrate && mode != AudioManager.RINGER_MODE_SILENT) vibrate(context, usage)
-        } catch (_: RuntimeException) {
-            // A sound file that is gone, or a phone without a vibration motor. The notification itself is there.
+    /**
+     * The channel for what the switches say now. Android makes the sound and the vibration itself, so they also come when
+     * the app is in the background, and the phone's silent mode and "Do not disturb" are respected.
+     */
+    private fun channel(context: Context, kind: Kind, now: NotificationChoice): String {
+        val id = channelId(kind, now)
+        val importance = when {
+            now.window -> NotificationManager.IMPORTANCE_HIGH
+            // The lowest one that Android lets make a sound. It does not open a window.
+            now.sound || now.vibrate -> NotificationManager.IMPORTANCE_DEFAULT
+            else -> NotificationManager.IMPORTANCE_LOW
         }
-    }
-
-    @Suppress("DEPRECATION") // The newer way to name the purpose needs Android 13. This one works everywhere.
-    private fun vibrate(context: Context, usage: AudioAttributes) {
-        val motor = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            context.getSystemService(VibratorManager::class.java).defaultVibrator
+        val traits = listOfNotNull("window".takeIf { now.window }, "sound".takeIf { now.sound }, "vibration".takeIf { now.vibrate })
+        val channel = NotificationChannel(id, kind.label + if (traits.isEmpty()) ", quiet" else ", with ${traits.joinToString(" and ")}", importance)
+        if (now.sound) {
+            val usage = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
+            channel.setSound(Settings.System.DEFAULT_NOTIFICATION_URI, usage)
         } else {
-            context.getSystemService(Vibrator::class.java)
+            channel.setSound(null, null)
         }
-        // Wait 0, on 120, off 90, on 120 milliseconds. Not repeated.
-        if (motor.hasVibrator()) motor.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 120, 90, 120), -1), usage)
+        // Wait 0, on 120, off 90, on 120 milliseconds. A pattern also switches the vibration on, so "off" comes after it.
+        if (now.vibrate) channel.vibrationPattern = longArrayOf(0, 120, 90, 120)
+        channel.enableVibration(now.vibrate)
+        // Does nothing when it is there already. What the user changed in Android's own settings stays.
+        context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        return id
     }
+
+    /** The two without sound and vibration keep the names they had before there were others. */
+    fun channelId(kind: Kind, now: NotificationChoice): String =
+        kind.id + (if (now.window) kind.window else "_quiet") + (if (now.sound) "_sound" else "") + (if (now.vibrate) "_vibrate" else "")
+
+    /** Why a finished download makes no sound although the switch is on. Null when nothing on the phone stands in its way. */
+    fun whySilent(context: Context, now: NotificationChoice): Silence? {
+        if (!now.isOn || !now.sound || !mayPost(context)) return null
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val made = manager.getNotificationChannel(channel(context, Kind.DONE, now))
+        val audio = context.getSystemService(AudioManager::class.java)
+        return when {
+            made != null && (made.importance < NotificationManager.IMPORTANCE_DEFAULT || made.sound == null) -> Silence.BLOCKED
+            audio.ringerMode != AudioManager.RINGER_MODE_NORMAL || audio.getStreamVolume(AudioManager.STREAM_NOTIFICATION) == 0 -> Silence.PHONE
+            manager.currentInterruptionFilter > NotificationManager.INTERRUPTION_FILTER_ALL -> Silence.DO_NOT_DISTURB
+            else -> null
+        }
+    }
+
+    enum class Kind(val id: String, val window: String, val label: String) {
+        DONE("done", "_window", "Finished downloads"),
+        UPDATE("app_updates", "", "App Updates"),
+    }
+
+    enum class Silence { BLOCKED, PHONE, DO_NOT_DISTURB }
 
     @SuppressLint("MissingPermission")
     fun notify(context: Context, id: Int, notification: Notification) {

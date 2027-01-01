@@ -215,6 +215,9 @@ private fun SettingsList(settings: AppSettings, modifier: Modifier) {
         Setting("Search engine") {
             Options(SearchEngine.entries, settings.searchEngine, { it.label }) { scope.launch { store.setSearchEngine(it) } }
         }
+        SwitchSetting("Daily photos", "New photos from Bing behind the start page, about half a megabyte a day. Never in incognito.", settings.dailyPictures) {
+            scope.launch { store.setDailyPictures(it) }
+        }
         HorizontalDivider()
         var version by remember { mutableStateOf("") }
         LaunchedEffect(settings.lastYtDlpUpdate) { version = Graph.ytDlp.version() ?: "Not ready" }

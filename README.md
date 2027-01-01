@@ -23,7 +23,7 @@ Save only what is yours or what the owner allows. The app is not connected to an
 
 ## Your data
 
-There is no server of ours. Downloads, vault, passwords and history stay on the phone. The app talks to the websites you open, to the search engine and DNS you chose, and to GitHub, EasyList and Hugging Face for updates and AI models. "Translate to Bangla" opens the page through Google Translate, so Google sees that page.
+There is no server of ours. Downloads, vault, passwords and history stay on the phone. The app talks to the websites you open, to the search engine and DNS you chose, and to GitHub, EasyList and Hugging Face for updates and AI models. The photos on the start page come from Bing. They belong to their photographers, and can be turned off in the settings. "Translate to Bangla" opens the page through Google Translate, so Google sees that page.
 
 ## Build it yourself
 

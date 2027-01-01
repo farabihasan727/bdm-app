@@ -128,7 +128,12 @@ fun NotificationOptions(choice: NotificationChoice) {
     // Android has the last word. It can change while the user is in the phone's settings, so it is read again after that.
     var isAllowed by remember { mutableStateOf(DownloadNotifications.mayPost(context)) }
     val inFront = LocalWindowInfo.current.isWindowFocused
-    LaunchedEffect(inFront) { if (inFront) isAllowed = DownloadNotifications.mayPost(context) }
+    var silence by remember { mutableStateOf<DownloadNotifications.Silence?>(null) }
+    LaunchedEffect(inFront, choice) {
+        if (!inFront) return@LaunchedEffect
+        isAllowed = DownloadNotifications.mayPost(context)
+        silence = DownloadNotifications.whySilent(context, choice)
+    }
 
     var couldExplain by remember { mutableStateOf(false) }
     val question = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -154,8 +159,37 @@ fun NotificationOptions(choice: NotificationChoice) {
         }
     }
     SwitchRow("Play sound", choice.sound, isOn) { save(choice.copy(sound = it)) }
+    if (isOn && choice.sound) silence?.let { SilenceNote(it) { openChannelSettings(context, choice) } }
     SwitchRow("Vibrate", choice.vibrate, isOn) { save(choice.copy(vibrate = it)) }
     SwitchRow("Show notification window", choice.window, isOn) { save(choice.copy(window = it)) }
+}
+
+/** Says what on the phone keeps the sound away. The app cannot change any of it by itself. */
+@Composable
+private fun SilenceNote(silence: DownloadNotifications.Silence, onOpen: () -> Unit) {
+    val text = when (silence) {
+        DownloadNotifications.Silence.BLOCKED -> "Your phone has switched off the sound of BDM. Tap here and allow it."
+        DownloadNotifications.Silence.PHONE -> "No sound now: the phone is on silent or vibrate, or its notification volume is at zero."
+        DownloadNotifications.Silence.DO_NOT_DISTURB -> "No sound now: \"Do not disturb\" is on."
+    }
+    Text(
+        text,
+        Modifier.fillMaxWidth().clickable(enabled = silence == DownloadNotifications.Silence.BLOCKED, onClick = onOpen).padding(start = 28.dp, end = 20.dp, bottom = 8.dp),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.primary,
+    )
+}
+
+private fun openChannelSettings(context: Context, choice: NotificationChoice) {
+    try {
+        context.startActivity(
+            Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                .putExtra(Settings.EXTRA_CHANNEL_ID, DownloadNotifications.channelId(DownloadNotifications.Kind.DONE, choice)),
+        )
+    } catch (_: ActivityNotFoundException) {
+        openNotificationSettings(context)
+    }
 }
 
 private fun mayAskAgain(activity: Activity?): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&

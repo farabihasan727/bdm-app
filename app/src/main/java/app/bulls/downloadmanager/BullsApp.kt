@@ -59,6 +59,7 @@ import app.bulls.downloadmanager.util.FileNames
 import app.bulls.downloadmanager.vault.VaultDatabase
 import app.bulls.downloadmanager.vault.VaultLock
 import app.bulls.downloadmanager.vault.VaultRepository
+import app.bulls.downloadmanager.wallpaper.DailyPictures
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
@@ -164,6 +165,7 @@ object Graph {
             ),
         )
     }
+    val dailyPictures: DailyPictures by lazy { DailyPictures(File(context.filesDir, "daily-pictures"), http, { device.network.value.online }) }
     val updateNotice: UpdateNotice by lazy { UpdateNotice(updater, settings) { DownloadNotifications.showUpdate(context, it) } }
     val passwordLock by lazy { PasswordLock() }
     val passwords: PasswordRepository by lazy {

@@ -110,7 +110,7 @@ fun AboutScreen(checkUpdates: Boolean, onOpen: (String) -> Unit, onBack: () -> U
                     }
                     HorizontalDivider()
                     Text("Your data", style = MaterialTheme.typography.titleMedium)
-                    Text("There is no account, no advertising and no tracking. Your downloads, vault, passwords and history stay on this phone. The app talks to the websites you open, to the search engine and DNS you chose, and to GitHub, EasyList and Hugging Face for updates and AI models. Translate to Bangla opens the page through Google Translate, so Google sees that page.")
+                    Text("There is no account, no advertising and no tracking. Your downloads, vault, passwords and history stay on this phone. The app talks to the websites you open, to the search engine and DNS you chose, and to GitHub, EasyList and Hugging Face for updates and AI models. The photos on the start page come from Bing, which you can turn off in the settings. Translate to Bangla opens the page through Google Translate, so Google sees that page.")
                     HorizontalDivider()
                     Parts("Inside the app", inside, onOpen)
                     Parts("Downloaded when needed", downloaded, onOpen)

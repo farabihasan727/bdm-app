@@ -26,6 +26,9 @@ import app.bulls.downloadmanager.ui.Section
 import app.bulls.downloadmanager.ui.VideoState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -37,6 +40,7 @@ class MainActivity : ComponentActivity() {
     private var keepSound = true
     private var wantsSmooth = true
     private var settingsJob: Job? = null
+    private var pictures: Job? = null
     private var pickedFiles: ValueCallback<Array<Uri>>? = null
 
     private val filePicker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -73,6 +77,11 @@ class MainActivity : ComponentActivity() {
         Graph.updateNotice.isVisible = true
         Graph.scope.launch { Graph.updateNotice.look() }
         Graph.scope.launch { Graph.autoUpdate.look() }
+        // Again when the switch in the settings changes, and when the internet comes back.
+        pictures = Graph.scope.launch {
+            combine(Graph.settings.flow, Graph.device.network) { settings, network -> settings.dailyPictures to network.online }
+                .distinctUntilChanged().collectLatest { (isOn, _) -> Graph.dailyPictures.look(isOn) }
+        }
         chooseScreenSpeed()
         Graph.tabs.onVisible()
         Graph.player.setPictureEnabled(true)
@@ -86,6 +95,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         started = false
+        pictures?.cancel()
         Graph.updateNotice.isVisible = false
         Graph.tabs.onHidden()
         // Whoever picks up the phone next must not find the vault open.

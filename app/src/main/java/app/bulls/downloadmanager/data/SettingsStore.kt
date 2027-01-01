@@ -93,6 +93,8 @@ data class AppSettings(
     val checkUpdates: Boolean = true,
     /** The ad filters and yt-dlp, not the app itself. */
     val autoUpdate: Boolean = true,
+    /** A new photo from Bing behind the start page. */
+    val dailyPictures: Boolean = true,
     val lastUpdateCheck: Long = 0,
     /** The new version that the user has been told about. The app does not bring it up again by itself. */
     val toldUpdate: Int = 0,
@@ -146,6 +148,7 @@ class SettingsStore(private val context: Context) {
         val lastFilterUpdate = longPreferencesKey("last_filter_update")
         val checkUpdates = booleanPreferencesKey("check_updates")
         val autoUpdate = booleanPreferencesKey("auto_update")
+        val dailyPictures = booleanPreferencesKey("daily_pictures")
         val lastUpdateCheck = longPreferencesKey("last_update_check")
         // The name is from the time when only "Later" was remembered. It means the same, so nobody is asked again.
         val toldUpdate = intPreferencesKey("skipped_update")
@@ -210,6 +213,7 @@ class SettingsStore(private val context: Context) {
         lastFilterUpdate = this[Keys.lastFilterUpdate] ?: 0L,
         checkUpdates = this[Keys.checkUpdates] ?: true,
         autoUpdate = this[Keys.autoUpdate] ?: true,
+        dailyPictures = this[Keys.dailyPictures] ?: true,
         lastUpdateCheck = this[Keys.lastUpdateCheck] ?: 0L,
         toldUpdate = this[Keys.toldUpdate] ?: 0,
     )
@@ -270,6 +274,7 @@ class SettingsStore(private val context: Context) {
     suspend fun setLastYtDlpUpdate(value: Long) = save { it[Keys.lastYtDlpUpdate] = value }
     suspend fun setLastFilterUpdate(value: Long) = save { it[Keys.lastFilterUpdate] = value }
     suspend fun setAutoUpdate(value: Boolean) = save { it[Keys.autoUpdate] = value }
+    suspend fun setDailyPictures(value: Boolean) = save { it[Keys.dailyPictures] = value }
     suspend fun setCheckUpdates(value: Boolean) = save { it[Keys.checkUpdates] = value }
     suspend fun setLastUpdateCheck(value: Long) = save { it[Keys.lastUpdateCheck] = value }
     suspend fun setToldUpdate(value: Int) = save { it[Keys.toldUpdate] = value }
